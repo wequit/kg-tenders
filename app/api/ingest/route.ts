@@ -8,8 +8,20 @@ type T = {
   category?: string; region?: string; amount?: number | null; published_at?: string | null; deadline?: string | null; url?: string;
 };
 
+// Разрешаем отправку из браузера с порталов (сбор okmot с ПК). Защита — токен.
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization' };
+export function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS });
+}
+
 // Принимает тендеры от сборщика. Доступ только с INGEST_TOKEN.
 export async function POST(req: NextRequest) {
+  const res = await handle(req);
+  Object.entries(CORS).forEach(([k, v]) => res.headers.set(k, v));
+  return res;
+}
+
+async function handle(req: NextRequest) {
   if (!process.env.INGEST_TOKEN || req.headers.get('authorization') !== `Bearer ${process.env.INGEST_TOKEN}`) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
