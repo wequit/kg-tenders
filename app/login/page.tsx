@@ -11,7 +11,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         <h1>Taptym</h1>
         <p className="muted">Тендеры Кыргызстана для нашей команды</p>
         {bot ? (
-          <TelegramButton bot={bot} />
+          <TelegramButton />
         ) : (
           <p className="err">Вход через Telegram ещё не настроен (нет TELEGRAM_BOT_USERNAME).</p>
         )}

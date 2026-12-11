@@ -42,3 +42,9 @@ create table if not exists users (
   created_at timestamptz not null default now(),
   last_login timestamptz
 )
+;
+create table if not exists login_codes (
+  code text primary key,
+  tg_id bigint,
+  created_at timestamptz not null default now()
+)

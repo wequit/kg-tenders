@@ -41,3 +41,5 @@ tr.st-reject { opacity: .5; }
 .actions button { padding: 3px 8px; border: 1px solid #d1d5db; background: #fff; border-radius: 4px; cursor: pointer; }
 .actions .danger { color: #b91c1c; }
 .login .card { text-align: center; }
+.tgbtn { background: #2aabee; color: #fff; border: 0; border-radius: 8px; padding: 11px 20px; font-size: 15px; cursor: pointer; }
+.tgbox { display: grid; gap: 10px; justify-items: center; }
