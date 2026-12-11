@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createHash } from 'node:crypto';
-import { sql, ensureSchema } from '@/lib/db';
+import { sql, ensureSchema, dbUrl } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -10,6 +10,8 @@ export async function GET() {
     (a, k) => ((a[k] = !!process.env[k]), a), {});
   // Первые 6 символов хэша токена — чтобы сверить, что токен тот же, не раскрывая его.
   const tokenHash = process.env.INGEST_TOKEN ? createHash('sha256').update(process.env.INGEST_TOKEN).digest('hex').slice(0, 6) : null;
+  env.DATABASE_URL = !!dbUrl();
+  const dbVars = Object.keys(process.env).filter((k) => /DATABASE|POSTGRES|NEON|PG/.test(k));
   let db = 'нет DATABASE_URL';
   if (env.DATABASE_URL) {
     try {
@@ -20,5 +22,5 @@ export async function GET() {
       db = 'ошибка: ' + String((e as Error).message).slice(0, 200);
     }
   }
-  return NextResponse.json({ env, tokenHash, db });
+  return NextResponse.json({ env, tokenHash, db, dbVars });
 }
