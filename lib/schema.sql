@@ -48,3 +48,15 @@ create table if not exists login_codes (
   tg_id bigint,
   created_at timestamptz not null default now()
 )
+;
+alter table tenders add column if not exists details jsonb;
+alter table tenders add column if not exists details_at timestamptz;
+alter table tenders add column if not exists okgz text[];
+create table if not exists comments (
+  id serial primary key,
+  tender_id text not null references tenders(id) on delete cascade,
+  author text not null,
+  text text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists comments_tender on comments (tender_id)

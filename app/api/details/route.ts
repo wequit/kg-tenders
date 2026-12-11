@@ -1,0 +1,41 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { sql, ensureSchema } from '@/lib/db';
+import { hasToken } from '@/lib/token';
+
+export const maxDuration = 60;
+
+// Сборщику: открытые тендеры, по которым ещё нет подробностей (сначала новые).
+export async function GET(req: NextRequest) {
+  if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  await ensureSchema();
+  const limit = Math.min(Number(req.nextUrl.searchParams.get('limit')) || 500, 5000);
+  const rows = await sql.query(
+    `select id, source, ext_id, org, title from tenders
+     where details is null and source in ('gov', 'okmot', 'goszakupki') and deadline > now()
+     order by published_at desc nulls last limit $1`, [limit]);
+  return NextResponse.json(rows);
+}
+
+type Item = { okgz?: string | null };
+type Details = { region?: string | null; lots?: { items?: Item[]; okgz?: string | null }[] };
+
+// Сборщик присылает подробности: лоты, товары, условия, регион.
+export async function POST(req: NextRequest) {
+  if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  await ensureSchema();
+  const { items = [] } = (await req.json()) as { items: { id: string; details: Details }[] };
+  for (const { id, details } of items) {
+    const codes = new Set<string>();
+    for (const l of details.lots || []) {
+      for (const s of [l.okgz, ...(l.items || []).map((i) => i.okgz)]) {
+        const m = s && s.match(/\d{8}/);
+        if (m) codes.add(m[0]);
+      }
+    }
+    await sql.query(
+      `update tenders set details = $2, details_at = now(), okgz = $3, region = coalesce(region, $4) where id = $1`,
+      [id, JSON.stringify(details), [...codes], details.region ?? null],
+    );
+  }
+  return NextResponse.json({ ok: true, saved: items.length });
+}

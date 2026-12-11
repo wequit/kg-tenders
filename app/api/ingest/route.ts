@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
+import { hasToken } from '@/lib/token';
 
 export const maxDuration = 60;
 
@@ -22,7 +23,7 @@ export async function POST(req: NextRequest) {
 }
 
 async function handle(req: NextRequest) {
-  if (!process.env.INGEST_TOKEN || req.headers.get('authorization') !== `Bearer ${process.env.INGEST_TOKEN}`) {
+  if (!hasToken(req)) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
   await ensureSchema();
@@ -37,7 +38,7 @@ async function handle(req: NextRequest) {
                    $10::numeric[], $11::timestamptz[], $12::timestamptz[], $13::text[])
          as x(s, e, n, ti, o, k, m, c, r, a, p, d, u)
        on conflict (id) do update set number = excluded.number, title = excluded.title, org = excluded.org, kind = excluded.kind,
-         method = excluded.method, category = excluded.category, region = excluded.region, amount = excluded.amount,
+         method = excluded.method, category = excluded.category, region = coalesce(excluded.region, tenders.region), amount = excluded.amount,
          published_at = excluded.published_at, deadline = excluded.deadline, url = excluded.url, last_seen = now()`,
       [col('source'), col('ext_id'), col('number'), col('title'), col('org'), col('kind'), col('method'), col('category'),
        col('region'), col('amount'), col('published_at'), col('deadline'), col('url')],

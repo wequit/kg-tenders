@@ -7,7 +7,7 @@ jobs:
   collect:
     runs-on: ubuntu-latest
     environment: INGEST_TOKEN   # ключ лежит в окружении с этим именем
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -21,6 +21,13 @@ jobs:
           openssl x509 -in /tmp/sectigo.pem -noout -subject
       - name: Собрать и отправить на сайт
         run: node collector/collect.mjs
+        env:
+          NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+      - name: Подробности по новым тендерам (лоты, товары, условия)
+        if: always()
+        run: node collector/details.mjs
         env:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}

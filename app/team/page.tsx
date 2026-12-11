@@ -10,8 +10,9 @@ export default async function Team() {
   if (me?.role !== 'admin') redirect('/');
   const users = await sql.query("select tg_id::text, name, username, role, last_login from users order by role = 'pending' desc, name");
   return (
-    <main>
-      <header><h1>Команда</h1><a href="/">← к тендерам</a></header>
+    <main className="page">
+      <p><a href="/">← к тендерам</a></p>
+      <h1>Команда</h1>
       <p className="muted">Коллега входит через Telegram на сайте, после этого появляется здесь. Нажмите «Подтвердить», и он увидит тендеры.</p>
       <table>
         <thead><tr><th>Имя</th><th>Telegram</th><th>Роль</th><th /></tr></thead>

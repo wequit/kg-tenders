@@ -1,0 +1,191 @@
+// Подробности по тендерам: лоты, товары (ОКГЗ, кол-во, ТЗ), условия, требования, контакты, регион.
+// Берёт с сайта список открытых тендеров без подробностей и отправляет подробности обратно.
+// Запуск: SITE_URL=... INGEST_TOKEN=... node collector/details.mjs
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
+const SITE = (process.env.SITE_URL || '').replace(/\/$/, '');
+const TOKEN = process.env.INGEST_TOKEN;
+const DEADLINE = Date.now() + (Number(process.env.DETAILS_MINUTES) || 12) * 60e3;
+
+const decode = (s) => (s || '')
+  .replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ')
+  .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')
+  .replace(/[ \t\r]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+const num = (s) => { const v = parseFloat(String(s ?? '').replace(/[\s ]/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
+
+// ---------- регион по адресу / названию ----------
+const REGIONS = [
+  ['Бишкек', /бишкек/],
+  ['Ош', /(^|[^а-я])г\.?\s*ош([^а-я]|$)|город[а-я]* ош([^а-я]|$)|мэрия города ош/],
+  ['Чуйская обл.', /чуй|токмок|кант([^а-я]|$)|кара-балт|сокулук|беловодск|аламедин|жайыл|панфилов|кемин|ысык-ата|ысык ата|московск[а-я]+ район|шопоков|орловк|лебединов|новопокров|военно-антонов/],
+  ['Иссык-Кульская обл.', /иссык|ысык-к|каракол|балыкч|чолпон|тюп|түп|ак-суу|ак суу|джети-огуз|жети-огуз|тон([^а-я]|$)|боконбаев|кызыл-суу|ананьев|кадамжай/],
+  ['Нарынская обл.', /нарын|кочкор|ат-баш|ак-талаа|жумгал|чаек|баетов/],
+  ['Таласская обл.', /талас|кара-буур|бакай-ата|манас([^а-я]|$)|покровк/],
+  ['Джалал-Абадская обл.', /джалал|жалал|таш-кумыр|кара-куль|кара-көл|майлуу|майли|казарман|тогуз-торо|токтогул|базар-коргон|сузак|ноокен|аксы|ала-бук|чаткал|кербен|массы|кочкор-ата|токтогул/],
+  ['Баткенская обл.', /баткен|кызыл-кия|сулюкт|сүлүкт|исфан|лейлек|кадамжай|раззаков/],
+  ['Ошская обл.', /ошск|кара-суу|узген|өзгөн|ноокат|алай|гульч|гүлч|чон-алай|кара-кульджа|араван|дароот/],
+];
+function detectRegion(...texts) {
+  const t = texts.filter(Boolean).join(' ').toLowerCase().replace(/ё/g, 'е');
+  for (const [name, re] of REGIONS) if (re.test(t)) return name;
+  return null;
+}
+
+// ---------- http ----------
+class Jar {
+  constructor() { this.c = {}; }
+  take(res) { for (const sc of res.headers.getSetCookie?.() || []) { const [kv] = sc.split(';'); const i = kv.indexOf('='); this.c[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); } }
+  get header() { return Object.entries(this.c).map(([k, v]) => `${k}=${v}`).join('; '); }
+}
+async function http(url, { jar, method = 'GET', body, headers = {} } = {}) {
+  const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...headers }, signal: AbortSignal.timeout(60000) });
+  jar?.take(res);
+  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+  return res.text();
+}
+
+// ---------- zakupki.gov.kg / zakupki.okmot.kg: страница view.xhtml + раскрытие лотов ----------
+async function jsfDetails(host, extId) {
+  const jar = new Jar();
+  const pageUrl = `https://${host}/popp/view/order/view.xhtml?id=${extId}`;
+  const h = await http(pageUrl, { jar });
+  const fields = {};
+  for (const m of h.matchAll(/<span class="label">([^<]+)<\/span>\s*<span class="text">([\s\S]*?)<\/span>\s*<\/div>/g)) fields[decode(m[1])] = decode(m[2]);
+  // адрес и телефон организации
+  const pick = (label) => { const m = h.match(new RegExp(`<span class="label">${label}<\\/span>\\s*<span class="text">([\\s\\S]*?)<\\/span>`)); return m ? decode(m[1]) : null; };
+  const lots = [];
+  const tid = (h.match(/id="([\w:]+:lotsTable2?)"/) || [])[1];
+  if (tid) {
+    const tbody = (h.match(new RegExp(`id="${tid.replace(/:/g, '\\:')}_data"[^>]*>([\\s\\S]*?)<\\/tbody>`)) || [])[1] || '';
+    for (const row of tbody.split(/<tr data-ri=/).slice(1)) {
+      const cells = [...row.matchAll(/<td role="gridcell"[^>]*>([\s\S]*?)<\/td>/g)].map((c) => {
+        const label = decode((c[1].match(/^\s*<span>([\s\S]*?)<\/span>/) || [])[1]);
+        return [label, decode(c[1].replace(/^\s*<span>[\s\S]*?<\/span>/, ''))];
+      });
+      const get = (re) => (cells.find(([l]) => re.test(l)) || [])[1] || null;
+      lots.push({ number: get(/^#$/), name: get(/Наименование/), amount: num(get(/Сумма/)), place: get(/Адрес|Место/), period: get(/Срок/), items: [] });
+    }
+    // раскрываем каждый лот: товары, ОКГЗ, количество, техническая спецификация
+    const pos = h.indexOf(`id="${tid}"`);
+    const forms = [...h.matchAll(/<form id="([^"]+)"[^>]*action="([^"]+)"/g)].filter((m) => m.index < pos);
+    const fm = forms[forms.length - 1];
+    const vs = (h.match(/name="javax\.faces\.ViewState"[^>]*value="([^"]+)"/) || [])[1];
+    if (fm && vs) {
+      const action = new URL(decode(fm[2]), pageUrl).href;
+      for (let i = 0; i < Math.min(lots.length, 30); i++) {
+        const body = new URLSearchParams({
+          [fm[1]]: fm[1], 'javax.faces.ViewState': vs, 'javax.faces.partial.ajax': 'true', 'javax.faces.source': tid,
+          'javax.faces.partial.execute': tid, 'javax.faces.partial.render': tid, [`${tid}_rowExpansion`]: 'true',
+          [`${tid}_expandedRowIndex`]: String(i), [`${tid}_encodeFeature`]: 'true', [`${tid}_skipChildren`]: 'true',
+        });
+        try {
+          const x = await http(action, { jar, method: 'POST', body, headers: { 'Faces-Request': 'partial/ajax', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' } });
+          const okgzLot = decode((x.match(/Классификатор[^<]*<\/span>\s*<span[^>]*>([\s\S]*?)<\/span>/) || x.match(/Класификатор[^<]*<\/span>\s*<span[^>]*>([\s\S]*?)<\/span>/) || [])[1]);
+          const tables = [...x.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)].map((m) => m[1]);
+          for (const t of tables) {
+            const head = [...t.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map((m) => decode(m[1]));
+            if (!head.some((x) => /Количество/.test(x))) continue;
+            const ix = (re) => head.findIndex((x) => re.test(x));
+            for (const r of t.split(/<tr>/).slice(2)) {
+              const c = [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]));
+              if (!c.length) continue;
+              lots[i].items.push({
+                okgz: c[ix(/ОКГЗ/)] || null, unit: c[ix(/Единица/)] || null, qty: num(c[ix(/Количество/)]),
+                price: ix(/Цена/) >= 0 ? num(c[ix(/Цена/)]) : null, spec: (c[ix(/спецификац/i)] || '').slice(0, 2000) || null,
+              });
+            }
+          }
+          if (!lots[i].items.length && okgzLot) lots[i].okgz = okgzLot;
+        } catch { /* лот без раскрытия — не страшно */ }
+      }
+    }
+  }
+  const quals = [];
+  const qt = (h.match(/Квалификационные требования[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/) || [])[1] || '';
+  for (const r of qt.split(/<tr>/).slice(1)) {
+    const c = [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]));
+    if (c.length >= 3) quals.push({ title: c[1], req: c[2] });
+  }
+  const orgAddress = pick('Фактический адрес');
+  return {
+    lots, quals,
+    org_address: orgAddress, org_phone: pick('Рабочий телефон'),
+    currency: fields['Валюта предложения поставщика'] || null,
+    validity_days: fields['Срок действия предложений поставщиков'] || null,
+    gopp: fields['Гарантийное обеспечение предложения поставщика'] || null,
+    format: fields['Формат закупок'] || null,
+    eval: fields['Способ оценки предложений'] || null,
+    region: detectRegion(orgAddress, lots.map((l) => l.place).join(' ')),
+  };
+}
+
+// ---------- goszakupki.okmot.kg: JSON API ----------
+const INCOTERM = (x) => x?.title || x?.data || null;
+async function gzDetails(extId) {
+  const j = JSON.parse(await http(`https://goszakupki.okmot.kg/api/public_tender/get/${extId}`));
+  let org = {};
+  try { org = JSON.parse(await http(`https://goszakupki.okmot.kg/api/main/public/company/get/${j.companyId}`)); } catch { /* без контактов */ }
+  const lots = (j.lots || []).map((l) => ({
+    number: l.number, name: (l.name || '').trim(), amount: l.lotAmount ?? null, place: l.deliveryDetail || null, period: l.deliveryPeriod || null,
+    condition: l.deliveryCondition || null, incoterm: INCOTERM(l.incoterm),
+    items: (l.products || []).map((p) => ({
+      okgz: p.planningDetail?.okgz ? `${p.planningDetail.okgz.codeName} : ${p.planningDetail.okgz.name}` : null,
+      unit: p.planningDetail?.measurementUnit?.shortNameRU || p.planningDetail?.measurementUnit?.fullName || null,
+      qty: p.count ?? p.planningDetail?.amount ?? null, price: p.price ?? null,
+      spec: (p.specifications || p.planningDetail?.description || '').slice(0, 2000) || null,
+    })),
+  }));
+  return {
+    lots,
+    quals: (j.qualifiers || []).map((q) => ({ title: q.title, req: (q.template || '').trim() })),
+    org_address: org.factAddress || org.legalAddress || null, org_phone: org.workPhone || null, org_inn: org.inn || null,
+    currency: j.allowOtherCurrency ? 'Сом или иностранная валюта' : 'Кыргызский сом',
+    validity_days: j.validnessPeriodOfBid ?? null,
+    gopp: j.bidWarranty ? `${j.bidSecurityAmount ?? ''}${j.allowMonetaryValue === 'PERCENT' ? '%' : ''}`.trim() || 'Да' : 'Нет',
+    payment: j.paymentAfterAcceptanceBool ? `${j.paymentAfterAcceptance}% после приёмки` : null,
+    prepayment: j.advancePaymentBool ? `${j.advancePayment}% аванс` : null,
+    guarantee: j.allowGuarantee ? j.guaranteePeriod : null,
+    related: j.relatedServiceBool ? j.relatedService : null,
+    contact: j.creatorFullName || null,
+    region: detectRegion(org.factAddress, org.legalAddress, lots.map((l) => l.place).join(' ')),
+  };
+}
+
+// ---------- запуск ----------
+async function main() {
+  if (!SITE || !TOKEN) throw new Error('Нужны SITE_URL и INGEST_TOKEN');
+  const list = JSON.parse(await http(`${SITE}/api/details?limit=4000`, { headers: { Authorization: `Bearer ${TOKEN}` } }));
+  console.log('без подробностей:', list.length);
+  const done = [];
+  let ok = 0, fail = 0;
+  const flush = async () => {
+    if (!done.length) return;
+    const batch = done.splice(0);
+    const r = await fetch(`${SITE}/api/details`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ items: batch }) });
+    console.log('отправлено', batch.length, r.status);
+  };
+  const queue = [...list];
+  const worker = async () => {
+    while (queue.length && Date.now() < DEADLINE) {
+      const t = queue.shift();
+      try {
+        const d = t.source === 'goszakupki' ? await gzDetails(t.ext_id)
+          : t.source === 'gov' ? await jsfDetails('zakupki.gov.kg', t.ext_id)
+          : t.source === 'okmot' ? await jsfDetails('zakupki.okmot.kg', t.ext_id) : null;
+        if (!d) continue;
+        if (!d.region) d.region = detectRegion(t.org, t.title);
+        done.push({ id: t.id, details: d });
+        ok++;
+      } catch (e) {
+        fail++;
+        if (fail < 5) console.log('ошибка', t.id, String(e.message || e).slice(0, 120));
+      }
+      if (done.length >= 100) await flush();
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  await flush();
+  console.log(`подробности: готово ${ok}, ошибок ${fail}, осталось ${queue.length}`);
+}
+main().catch((e) => { console.error(e); process.exitCode = 1; });
