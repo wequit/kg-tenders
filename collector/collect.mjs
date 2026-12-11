@@ -40,10 +40,20 @@ class Jar {
 }
 
 async function get(url, jar, opts = {}) {
-  const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...(opts.headers || {}) }, redirect: 'follow', signal: AbortSignal.timeout(120000) });
-  jar?.take(res);
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  return res.text();
+  // Редиректы обрабатываем сами, чтобы не терять куки из промежуточных ответов (вход гостем на tenders.kg).
+  for (let hop = 0; hop < 8; hop++) {
+    const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...(opts.headers || {}) }, redirect: 'manual', signal: AbortSignal.timeout(120000) });
+    jar?.take(res);
+    const loc = res.headers.get('location');
+    if (res.status >= 300 && res.status < 400 && loc) {
+      url = new URL(loc, url).href;
+      opts = { headers: opts.headers };
+      continue;
+    }
+    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+    return res.text();
+  }
+  throw new Error(`${url}: слишком много редиректов`);
 }
 
 // ---------- zakupki.gov.kg и zakupki.okmot.kg (одна платформа JSF/PrimeFaces) ----------
