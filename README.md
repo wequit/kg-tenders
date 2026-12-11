@@ -32,3 +32,7 @@
 
 Автоматически: GitHub Actions (`.github/workflows/collect.yml`), 5 раз в день. Секреты `SITE_URL` и `INGEST_TOKEN` в Settings → Secrets → Actions.
 Если порталы не пускают серверы GitHub, запускать на ПК в КР: `collector/run-windows.cmd` через Планировщик заданий.
+
+## Проверка настройки
+
+`https://taptymm.vercel.app/api/health` — какие переменные видит сайт и работает ли база.
