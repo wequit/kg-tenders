@@ -1,0 +1,34 @@
+create table if not exists tenders (
+  id text primary key,              -- source:ext_id
+  source text not null,
+  ext_id text not null,
+  number text,
+  title text,
+  org text,
+  kind text,
+  method text,
+  category text,
+  region text,
+  amount numeric,
+  published_at timestamptz,
+  deadline timestamptz,
+  url text,
+  first_seen timestamptz not null default now(),
+  last_seen timestamptz not null default now()
+);
+create index if not exists tenders_deadline on tenders (deadline);
+
+create table if not exists marks (
+  tender_id text primary key references tenders(id) on delete cascade,
+  status text not null default 'new',   -- new | watch | take | reject | submitted
+  assignee text,
+  note text,
+  updated_by text,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists runs (
+  id serial primary key,
+  at timestamptz not null default now(),
+  report jsonb
+);
