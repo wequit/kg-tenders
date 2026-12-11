@@ -1,14 +1,22 @@
+import TelegramButton from './TelegramButton';
+
+export const dynamic = 'force-dynamic';
+
 export default async function Login({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
   const { e } = await searchParams;
+  const bot = process.env.TELEGRAM_BOT_USERNAME;
   return (
     <main className="login">
-      <form method="post" action="/api/login">
-        <h1>Тендеры КР</h1>
-        <label>Ваше имя<input name="name" required autoComplete="name" /></label>
-        <label>Пароль команды<input name="password" type="password" required /></label>
-        {e && <p className="err">Неверный пароль</p>}
-        <button>Войти</button>
-      </form>
+      <div className="card">
+        <h1>Taptym</h1>
+        <p className="muted">Тендеры Кыргызстана для нашей команды</p>
+        {bot ? (
+          <TelegramButton bot={bot} />
+        ) : (
+          <p className="err">Вход через Telegram ещё не настроен (нет TELEGRAM_BOT_USERNAME).</p>
+        )}
+        {e && <p className="err">Не удалось проверить вход через Telegram. Попробуйте ещё раз.</p>}
+      </div>
     </main>
   );
 }

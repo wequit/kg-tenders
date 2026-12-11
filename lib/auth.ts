@@ -1,24 +1,44 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { sql, ensureSchema } from './db';
 
-const COOKIE = 'kt_user';
-const secret = () => process.env.AUTH_SECRET || process.env.TEAM_PASSWORD || 'dev';
+export const AUTH_COOKIE = 'kt_session';
+const secret = () => process.env.AUTH_SECRET || 'dev';
 
-function sign(name: string) {
-  return createHmac('sha256', secret()).update(name).digest('base64url');
-}
-export function makeToken(name: string) {
-  return Buffer.from(name).toString('base64url') + '.' + sign(name);
-}
-export function readToken(tok?: string): string | null {
+export type User = { tg_id: string; name: string; username: string | null; role: 'admin' | 'member' | 'pending' };
+
+const sign = (v: string) => createHmac('sha256', secret()).update(v).digest('base64url');
+const eq = (a: string, b: string) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && timingSafeEqual(x, y); };
+
+export const makeSession = (tgId: string) => `${tgId}.${sign(tgId)}`;
+function readSession(tok?: string) {
   if (!tok) return null;
-  const [b, s] = tok.split('.');
-  if (!b || !s) return null;
-  const name = Buffer.from(b, 'base64url').toString();
-  const a = Buffer.from(sign(name)), c = Buffer.from(s);
-  return a.length === c.length && timingSafeEqual(a, c) ? name : null;
+  const [id, s] = tok.split('.');
+  return id && s && eq(sign(id), s) ? id : null;
 }
-export async function currentUser() {
-  return readToken((await cookies()).get(COOKIE)?.value);
+
+// Текущий пользователь из куки (с ролью из базы).
+export async function currentUser(): Promise<User | null> {
+  const id = readSession((await cookies()).get(AUTH_COOKIE)?.value);
+  if (!id) return null;
+  await ensureSchema();
+  const [u] = await sql.query('select tg_id::text, name, username, role from users where tg_id = $1', [id]);
+  return (u as User) ?? null;
 }
-export const AUTH_COOKIE = COOKIE;
+// Пользователь, которого админ уже подтвердил.
+export async function memberUser() {
+  const u = await currentUser();
+  return u && u.role !== 'pending' ? u : null;
+}
+
+// Проверка подписи данных от виджета «Войти через Telegram».
+// https://core.telegram.org/widgets/login#checking-authorization
+export function checkTelegram(params: Record<string, string>) {
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token || !params.hash || !params.id) return false;
+  const check = Object.keys(params).filter((k) => k !== 'hash').sort().map((k) => `${k}=${params[k]}`).join('\n');
+  const key = createHash('sha256').update(token).digest();
+  const hash = createHmac('sha256', key).update(check).digest('hex');
+  const fresh = Date.now() / 1000 - Number(params.auth_date) < 86400;
+  return fresh && eq(hash, params.hash);
+}

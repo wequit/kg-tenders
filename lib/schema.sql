@@ -32,3 +32,13 @@ create table if not exists runs (
   at timestamptz not null default now(),
   report jsonb
 );
+
+create table if not exists users (
+  tg_id bigint primary key,
+  name text not null,
+  username text,
+  photo_url text,
+  role text not null default 'pending',   -- admin | member | pending
+  created_at timestamptz not null default now(),
+  last_login timestamptz
+)

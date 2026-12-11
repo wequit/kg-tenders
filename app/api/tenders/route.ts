@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
-import { currentUser } from '@/lib/auth';
+import { memberUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
 
 // Все открытые тендеры (срок подачи ещё не прошёл) вместе с отметками команды.
 export async function GET() {
-  if (!(await currentUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const tenders = await sql.query(
     `select t.id, t.source, t.number, t.title, t.org, t.kind, t.method, t.category, t.region, t.amount::float8 as amount,

@@ -14,14 +14,14 @@
 
 ## Как устроено
 
-- `app/` — сайт на Next.js (Vercel). Вход по общему паролю команды + имя.
+- `app/` — сайт на Next.js (Vercel). Вход через Telegram; первый вошедший — админ, остальных он подтверждает на странице «Команда».
 - `collector/collect.mjs` — сборщик без зависимостей (Node 18+). Отправляет тендеры на сайт в `/api/ingest`.
 - База — Postgres (Neon через Vercel). Таблицы создаются сами при первом запросе.
 
 ## Переменные окружения (Vercel → Settings → Environment Variables)
 
 - `DATABASE_URL` — появляется сама после подключения Neon в Vercel → Storage.
-- `TEAM_PASSWORD` — общий пароль для входа.
+- `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME` — бот из @BotFather, ему задан домен сайта (/setdomain).
 - `AUTH_SECRET` — любая длинная случайная строка.
 - `INGEST_TOKEN` — длинная случайная строка, её же знает сборщик.
 

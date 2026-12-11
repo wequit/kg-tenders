@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
-import { currentUser } from '@/lib/auth';
+import { memberUser } from '@/lib/auth';
 
 const STATUSES = ['new', 'watch', 'take', 'submitted', 'reject'];
 
 // Отметка тендера: статус, кто взял, комментарий.
 export async function POST(req: NextRequest) {
-  const user = await currentUser();
+  const me = await memberUser();
+  const user = me?.name;
   if (!user) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const { id, status, assignee, note } = await req.json();

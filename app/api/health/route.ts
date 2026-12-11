@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 
 // Проверка настройки: какие переменные заданы (без значений) и работает ли база.
 export async function GET() {
-  const env = ['DATABASE_URL', 'TEAM_PASSWORD', 'AUTH_SECRET', 'INGEST_TOKEN'].reduce<Record<string, boolean>>(
+  const env = ['DATABASE_URL', 'AUTH_SECRET', 'INGEST_TOKEN', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_BOT_USERNAME'].reduce<Record<string, boolean>>(
     (a, k) => ((a[k] = !!process.env[k]), a), {});
   // Первые 6 символов хэша токена — чтобы сверить, что токен тот же, не раскрывая его.
   const tokenHash = process.env.INGEST_TOKEN ? createHash('sha256').update(process.env.INGEST_TOKEN).digest('hex').slice(0, 6) : null;

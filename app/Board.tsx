@@ -31,7 +31,7 @@ const fmtDate = (s: string | null) =>
 const daysLeft = (s: string | null) => (s ? (Date.parse(s) - Date.now()) / 864e5 : 0);
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
 
-export default function Board({ user }: { user: string }) {
+export default function Board({ user, isAdmin }: { user: string; isAdmin: boolean }) {
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -99,7 +99,10 @@ export default function Board({ user }: { user: string }) {
             <span key={k} className={r.error ? 'warn' : ''} title={r.error}> · {k}: {r.error ? 'ошибка' : r.open} ({fmtDate(r.at)})</span>
           ))}
         </span>
-        <span className="user">{user}</span>
+        <span className="user">
+          {isAdmin && <a href="/team">Команда</a>} {user}
+          <form method="post" action="/api/logout" style={{ display: 'inline' }}><button className="link">Выйти</button></form>
+        </span>
       </header>
 
       <section className="filters">
