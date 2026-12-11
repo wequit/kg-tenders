@@ -110,21 +110,31 @@ async function collectGoszakupki() {
 
 // ---------- tenders.kg (коммерческие и донорские, гостевой список) ----------
 async function collectTendersKg() {
-  const html = await get('https://tenders.kg/Announcements_list.php?f=' + encodeURIComponent('(status~equals~published)') + '&pagesize=-1');
+  // Сначала «войти как гость» (menu.php), иначе список пустой.
+  const jar = new Jar();
+  await get('https://tenders.kg/menu.php', jar);
   const out = [];
-  const val = (rid, f) => { const m = html.match(new RegExp(`id="edit${rid}_${f}" val="([^"]*)"`)); if (!m) return null; const v = decode(m[1]); return /^".*"$/.test(v) && f === 'Category' ? v.slice(1, -1) : v; };
-  const ids = [...new Set([...html.matchAll(/id="edit(\d+)_Header"/g)].map((m) => m[1]))];
-  for (const rid of ids) {
-    const key = (html.match(new RegExp(`id="edit${rid}_Header"[^>]*>\\s*<a href="Announcements_view\\.php\\?editid1=(\\d+)"`)) || [])[1];
-    if (!key) continue;
-    const t = {
-      source: 'tenders.kg', ext_id: key, number: '№' + key, org: val(rid, 'Organization'), kind: null,
-      title: val(rid, 'Header'), method: val(rid, 'AnnouncementType'), amount: null,
-      published_at: isoDate(val(rid, 'PublishDate')), deadline: isoDate(val(rid, 'Deadline')),
-      category: val(rid, 'Category'), region: val(rid, 'Location'), url: `https://tenders.kg/Announcements_view.php?editid1=${key}`,
-    };
-    if (isOpen(t)) out.push(t);
+  const seenKeys = new Set();
+  for (let page = 1; page <= 20; page++) {
+    const html = await get('https://tenders.kg/Announcements_list.php?f=' + encodeURIComponent('(status~equals~published)') + `&pagesize=500&goto=${page}`, jar);
+    const val = (rid, f) => { const m = html.match(new RegExp(`id="edit${rid}_${f}" val="([^"]*)"`)); if (!m) return null; const v = decode(m[1]); return /^".*"$/.test(v) && f === 'Category' ? v.slice(1, -1) : v; };
+    const ids = [...new Set([...html.matchAll(/id="edit(\d+)_Header"/g)].map((m) => m[1]))];
+    let added = 0;
+    for (const rid of ids) {
+      const key = (html.match(new RegExp(`id="edit${rid}_Header"[^>]*>\\s*<a href="Announcements_view\\.php\\?editid1=(\\d+)"`)) || [])[1];
+      if (!key || seenKeys.has(key)) continue;
+      seenKeys.add(key); added++;
+      const t = {
+        source: 'tenders.kg', ext_id: key, number: '№' + key, org: val(rid, 'Organization'), kind: null,
+        title: val(rid, 'Header'), method: val(rid, 'AnnouncementType'), amount: null,
+        published_at: isoDate(val(rid, 'PublishDate')), deadline: isoDate(val(rid, 'Deadline')),
+        category: val(rid, 'Category'), region: val(rid, 'Location'), url: `https://tenders.kg/Announcements_view.php?editid1=${key}`,
+      };
+      if (isOpen(t)) out.push(t);
+    }
+    if (!added || ids.length < 500) break;
   }
+  if (!seenKeys.size) throw new Error('tenders.kg: список пустой (изменилась вёрстка или нужен вход)');
   return out;
 }
 

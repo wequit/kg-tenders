@@ -4,4 +4,5 @@ rem Для автозапуска добавьте этот файл в «Пла
 set SITE_URL=https://ВАШ-САЙТ.vercel.app
 set INGEST_TOKEN=ВАШ_ТОКЕН
 cd /d "%~dp0"
-node collect.mjs >> collect.log 2>&1
+rem Порталы okmot.kg открываются только из КР, поэтому этот ПК собирает их.
+node collect.mjs okmot >> collect.log 2>&1

@@ -33,7 +33,7 @@ const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е');
 
 export default function Board({ user }: { user: string }) {
   const [data, setData] = useState<Tender[]>([]);
-  const [lastRun, setLastRun] = useState<{ at: string; report: Record<string, { open?: number; error?: string }> } | null>(null);
+  const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [preset, setPreset] = useState('it');
@@ -51,7 +51,7 @@ export default function Board({ user }: { user: string }) {
       if (r.status === 401) return void (location.href = '/login');
       const j = await r.json();
       setData(j.tenders);
-      setLastRun(j.lastRun);
+      setRuns(j.sources || {});
       setLoading(false);
     });
   }, []);
@@ -95,8 +95,9 @@ export default function Board({ user }: { user: string }) {
         <h1>Тендеры КР</h1>
         <span className="muted">
           {loading ? 'Загрузка…' : `Открытых в базе: ${data.length}. Показано: ${rows.length}.`}
-          {lastRun && ` Сбор: ${fmtDate(lastRun.at)}.`}
-          {lastRun && Object.entries(lastRun.report || {}).filter(([, r]) => r.error).map(([k]) => ` ⚠ ${k} не собрался.`)}
+          {Object.entries(runs).map(([k, r]) => (
+            <span key={k} className={r.error ? 'warn' : ''} title={r.error}> · {k}: {r.error ? 'ошибка' : r.open} ({fmtDate(r.at)})</span>
+          ))}
         </span>
         <span className="user">{user}</span>
       </header>

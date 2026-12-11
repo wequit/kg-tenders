@@ -12,8 +12,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Порталы okmot.kg из-за границы не открываются — их собирает ПК в КР (collector/run-windows.cmd).
       - name: Собрать и отправить на сайт
-        run: node collector/collect.mjs
+        run: node collector/collect.mjs zakupki.gov.kg tenders.kg
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}

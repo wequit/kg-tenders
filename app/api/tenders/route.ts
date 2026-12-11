@@ -16,6 +16,9 @@ export async function GET() {
      where t.deadline > now() - interval '1 day'
      order by t.published_at desc nulls last`,
   );
-  const [run] = await sql.query('select at, report from runs order by id desc limit 1');
-  return NextResponse.json({ tenders, lastRun: run ?? null });
+  // Последний результат по каждому порталу (сборщиков может быть два: GitHub и ПК).
+  const runs = await sql.query('select at, report from runs order by id desc limit 50');
+  const sources: Record<string, { at: string; open?: number; error?: string }> = {};
+  for (const r of runs) for (const [k, v] of Object.entries(r.report || {})) sources[k] ??= { at: r.at, ...(v as object) };
+  return NextResponse.json({ tenders, sources });
 }
