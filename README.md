@@ -30,8 +30,8 @@
 Вручную: `node collector/collect.mjs` — соберёт и сохранит `tenders.json`.
 С отправкой на сайт: задать `SITE_URL` и `INGEST_TOKEN`.
 
-Автоматически: GitHub Actions (`.github/workflows/collect.yml`), 5 раз в день. Секреты `SITE_URL` и `INGEST_TOKEN` в Settings → Secrets → Actions.
-Если порталы не пускают серверы GitHub, запускать на ПК в КР: `collector/run-windows.cmd` через Планировщик заданий.
+Автоматически: GitHub Actions (`.github/workflows/collect.yml`), 5 раз в день, все 4 портала. Ключ `INGEST_TOKEN` — в окружении GitHub `INGEST_TOKEN`.
+Порталы *.okmot.kg не отдают промежуточный сертификат Sectigo, поэтому workflow докачивает его и передаёт Node через `NODE_EXTRA_CA_CERTS`.
 
 ## Проверка настройки
 
