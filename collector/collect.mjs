@@ -115,8 +115,10 @@ async function collectTendersKg() {
   await get('https://tenders.kg/menu.php', jar);
   const out = [];
   const seenKeys = new Set();
+  let lastHtml = '';
   for (let page = 1; page <= 20; page++) {
     const html = await get('https://tenders.kg/Announcements_list.php?f=' + encodeURIComponent('(status~equals~published)') + `&pagesize=500&goto=${page}`, jar);
+    lastHtml = html;
     const val = (rid, f) => { const m = html.match(new RegExp(`id="edit${rid}_${f}" val="([^"]*)"`)); if (!m) return null; const v = decode(m[1]); return /^".*"$/.test(v) && f === 'Category' ? v.slice(1, -1) : v; };
     const ids = [...new Set([...html.matchAll(/id="edit(\d+)_Header"/g)].map((m) => m[1]))];
     let added = 0;
@@ -134,7 +136,7 @@ async function collectTendersKg() {
     }
     if (!added || ids.length < 500) break;
   }
-  if (!seenKeys.size) throw new Error('tenders.kg: список пустой (изменилась вёрстка или нужен вход)');
+  if (!seenKeys.size) throw new Error(`tenders.kg: список пустой (${lastHtml.length} байт, ${decode((lastHtml.match(/<title>([\s\S]*?)<\/title>/) || [])[1]).slice(0, 60)}; ${decode((lastHtml.match(/Показано[^<]{0,40}/) || [''])[0])})`);
   return out;
 }
 
