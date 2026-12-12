@@ -5,7 +5,7 @@ import { hasToken } from '@/lib/token';
 export const maxDuration = 60;
 
 // Сборщику: открытые тендеры без подробностей (сначала новые), потом тендеры с техникой,
-// собранные до появления текстов ТЗ из файлов (у них нет details.v).
+// собранные до появления текстов ТЗ из файлов (details.v меньше 3).
 export async function GET(req: NextRequest) {
   if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
@@ -13,7 +13,7 @@ export async function GET(req: NextRequest) {
   const rows = await sql.query(
     `select id, source, ext_id, org, title from tenders
      where source in ('gov', 'okmot', 'goszakupki') and deadline > now()
-       and (details is null or (details->>'v' is null
+       and (details is null or (coalesce((details->>'v')::int, 0) < 3
          and exists (select 1 from unnest(okgz) c where left(c, 2) in ('30', '31', '32', '35', '38', '39', '42', '48'))))
      order by (details is null) desc, published_at desc nulls last limit $1`, [limit]);
   return NextResponse.json(rows);
