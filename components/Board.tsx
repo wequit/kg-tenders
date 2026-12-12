@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { SOURCES, STATUSES, REGIONS, OKGZ, PRESETS } from '@/lib/dict';
-import { fmtMoney, fmtDate, daysLeft, leftLabel, norm } from '@/lib/fmt';
+import { fmtMoney, fmtBig, fmtDate, daysLeft, leftLabel, norm, searchTerms } from '@/lib/fmt';
 import { SkCards } from './Skeleton';
 import { Pill, Stat, Empty, type Tone } from './ui';
 
@@ -22,6 +22,13 @@ type Filters = {
   minSum: string; maxSum: string; minDays: string; maxDays: string; published: string; status: string;
   onlyNew: boolean; mine: boolean; sort: string;
   minProfit: string; useEst: boolean; onlyMatched: boolean; hideGoppUrgent: boolean; hideSample: boolean; hideExp: boolean;
+};
+// Текст для поиска по тендеру: название, лоты, товары, категория, заказчик, номер (кешируется).
+const HAY = new WeakMap<object, string>();
+const hayOf = (t: Tender) => {
+  let h = HAY.get(t);
+  if (h == null) { h = norm(`${t.title} ${t.lot_names ?? ''} ${t.items ?? ''} ${t.category ?? ''} ${t.org} ${t.number}`); HAY.set(t, h); }
+  return h;
 };
 const DEFAULT: Filters = {
   q: '', preset: 'it', sources: Object.keys(SOURCES), kinds: ['Товары'], regions: [], methods: [], okgz: [],
@@ -81,7 +88,9 @@ export default function Board({ user }: { user: string }) {
 
   const rows = useMemo(() => {
     const preset = PRESETS.find((p) => p.id === f.preset)?.words || '';
-    const words = norm(f.q || preset).split(/[\s,]+/).filter(Boolean);
+    // Свой запрос — все слова (с синонимами и без окончаний), набор из пресета — любое слово.
+    const terms = f.q.trim() ? searchTerms(f.q) : [];
+    const words = f.q.trim() ? [] : norm(preset).split(/[\s,]+/).filter(Boolean);
     const lo = parseFloat(f.minSum) || 0, hi = parseFloat(f.maxSum) || Infinity;
     const dmin = f.minDays === '' ? -1 : parseFloat(f.minDays), dmax = parseFloat(f.maxDays) || Infinity;
     const pubFrom = f.published ? Date.now() - parseFloat(f.published) * 864e5 : 0;
@@ -106,9 +115,10 @@ export default function Board({ user }: { user: string }) {
       if (f.hideGoppUrgent && t.flags?.gopp_urgent) return false;
       if (f.hideSample && t.flags?.sample) return false;
       if (f.hideExp && t.flags?.experience && !t.flags.exp_ok) return false;
-      if (words.length) {
-        const hay = norm(`${t.title} ${t.lot_names ?? ''} ${t.items ?? ''} ${t.category ?? ''} ${t.org} ${t.number}`);
-        if (!words.some((w) => hay.includes(w))) return false;
+      if (words.length || terms.length) {
+        const hay = hayOf(t);
+        if (words.length && !words.some((w) => hay.includes(w))) return false;
+        if (terms.length && !terms.every((g) => g.some((w) => hay.includes(w)))) return false;
       }
       return true;
     });
@@ -122,6 +132,12 @@ export default function Board({ user }: { user: string }) {
     return out.sort(by[f.sort] || by.new);
   }, [data, f, user]);
 
+  // Сколько тендеров находит запрос без остальных фильтров — чтобы было видно, что их скрыли фильтры.
+  const qAll = useMemo(() => {
+    if (!f.q.trim()) return 0;
+    const terms = searchTerms(f.q);
+    return data.filter((t) => { const hay = hayOf(t); return terms.every((g) => g.some((w) => hay.includes(w))); }).length;
+  }, [data, f.q]);
   const total = rows.reduce((s, t) => s + (t.amount || 0), 0);
   const newToday = data.filter((t) => Date.parse(t.first_seen) > Date.now() - 864e5).length;
   const mineCount = data.filter((t) => t.assignee === user).length;
@@ -152,14 +168,14 @@ export default function Board({ user }: { user: string }) {
       </header>
 
       <section className="stats">
-        <Stat hero value={loading ? null : data.length.toLocaleString('ru-RU')} label={`открытых тендеров · +${newToday} за сутки`} />
-        <Stat value={loading ? null : `${fmtMoney(totalAll / 1e6)} млн`} label="общая сумма открытых, сом" />
+        <Stat hero value={loading ? null : open.length.toLocaleString('ru-RU')} label={`открытых тендеров · +${newToday} за сутки`} />
+        <Stat value={loading ? null : fmtBig(totalAll)} label="общая сумма открытых, сом" />
         <Stat value={loading ? null : `${fitExact} / ${fitEst}`} label="подходят по прайсам: точно / по похожим" href="/fit" />
         <Stat value={loading ? null : fmtMoney(potential)} label="возможная прибыль по подходящим, сом" tone="ok" href="/fit?tab=maybe" />
         <Stat value={loading ? null : String(soon)} label="подача в ближайшие 2 дня" tone="hot" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
         <Stat value={loading ? null : `${inWork} / ${submitted}`} label="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
         <Stat value={loading ? null : String(mineCount)} label={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
-        <Stat value={loading ? null : String(rows.length)} label={`по фильтрам · ${fmtMoney(total)} сом`} />
+        <Stat value={loading ? null : String(rows.length)} label={`по фильтрам · ${fmtBig(total)} сом`} />
         <div className="sources-status">
           {Object.entries(runs).map(([k, r]) => (
             <span key={k} className={`src-dot ${r.error ? 'bad' : ''}`} title={r.error || `${r.open} открытых`}>{k} · {fmtDate(r.at)}</span>
@@ -275,6 +291,10 @@ export default function Board({ user }: { user: string }) {
           <div className="cards">
             {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} />)}
           </div>
+          {!loading && qAll > rows.length && (
+            <div className="hint-bar">По запросу «{f.q}» найдено ещё {qAll - rows.length} — их скрывают фильтры (сумма, срок, тип, источник, статус).
+              <button className="btn sm" onClick={() => setF({ ...DEFAULT, q: f.q, preset: '', kinds: [], minSum: '', minDays: '', hideGoppUrgent: false, status: 'all', sort: f.sort })}>Показать все</button></div>
+          )}
           {!loading && !rows.length && <Empty>Ничего не нашлось. Попробуйте ослабить фильтры.</Empty>}
           {rows.length > limit && <button className="btn more" onClick={() => setLimit(limit + 60)}>Показать ещё ({rows.length - limit})</button>}
         </main>

@@ -458,3 +458,6 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .kit { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; gap: 3px; }
 .kit-row { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: baseline; }
 .kit-row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.hint-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px;
+  background: var(--accent-soft, rgba(80,110,255,.08)); border: 1px solid var(--line); font-size: 13px; }
