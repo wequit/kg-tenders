@@ -11,7 +11,7 @@ export type CatItem = {
 import { DEFAULT_COSTS, netAtMarkup, type Costs } from './costs';
 
 export type Settings = {
-  rates: Record<string, number>;   // курс USD→сом по поставщику ('*' — по умолчанию)
+  rates: Record<string, number>;   // курс USD→сом: один на все прайсы ('*')
   kzt: number;                     // курс тенге→сом
   markups: [number, number];       // 0.12 и 0.15
   minProfit: number;               // порог прибыли для фильтра и Telegram
@@ -20,7 +20,7 @@ export type Settings = {
   companies: { name: string; sum: number }[];   // подтверждённый опыт поставок юрлиц за последние годы, сом
   costs: Costs;                    // доп. расходы и налоги: прибыль в оценках — чистая
 };
-export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
+export const DEFAULT_SETTINGS: Settings = { rates: { '*': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
   companies: [], costs: DEFAULT_COSTS };
 
 export type TFile = { name: string; url: string };
@@ -30,7 +30,7 @@ export type TLot = { number?: string; name?: string; amount?: number | null; per
 export type TDetails = { lots?: TLot[]; quals?: { title: string; req: string }[]; gopp?: string | null; related?: string | null; files?: TFile[]; tz?: string | null };
 
 export const priceSom = (c: Pick<CatItem, 'supplier' | 'price' | 'currency'>, s: Settings) =>
-  Math.round(c.currency === 'KGS' ? c.price : c.currency === 'KZT' ? c.price * s.kzt : c.price * (s.rates[c.supplier] ?? s.rates['*'] ?? 87.5));
+  Math.round(c.currency === 'KGS' ? c.price : c.currency === 'KZT' ? c.price * s.kzt : c.price * (s.rates['*'] || 90));
 
 // ---------- токены ----------
 const STOP = new Set(('для или при под над без все это как его она они что так том тот эти этот также либо должен должна должно должны быть '

@@ -99,7 +99,7 @@ export default function Prices() {
     setBusy(true); await fetch(`/api/prices?supplier=${encodeURIComponent(supplier)}`, { method: 'DELETE' }); await load(); setBusy(false);
   }
 
-  const rate = (k: string) => s?.rates[k] ?? s?.rates['*'] ?? '';
+  const rate = (k: string) => s?.rates[k] ?? 90;
   const setRate = (k: string, v: string) => s && setS({ ...s, rates: { ...s.rates, [k]: Number(v) } });
 
   return (
@@ -185,22 +185,15 @@ export default function Prices() {
         <section className="panel">
           <h2 style={{ margin: 0 }}>Настройки расчёта</h2>
           <div className="form-grid">
-            <label>Курс USD → сом, по умолчанию<input type="number" step="0.01" value={rate('*')} onChange={(e) => setRate('*', e.target.value)} /></label>
-            {(info?.files || []).map((f) => (
-              <label key={f.supplier}>Курс USD → сом, {f.supplier}<input type="number" step="0.01" value={rate(f.supplier)} onChange={(e) => setRate(f.supplier, e.target.value)} /></label>
-            ))}
+            <label>Курс USD → сом<input type="number" step="0.01" value={rate('*')} onChange={(e) => setRate('*', e.target.value)} /></label>
             <label>Курс тенге → сом<input type="number" step="0.001" value={s.kzt} onChange={(e) => setS({ ...s, kzt: Number(e.target.value) })} /></label>
             <label>Наценка для оценки прибыли в списках, %<input type="number" value={Math.round(s.markups[0] * 100)} onChange={(e) => setS({ ...s, markups: [Number(e.target.value) / 100, s.markups[1]] })} /></label>
-            <label>Прибыль от, сом (фильтр и Telegram)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
+            <label>Прибыль от, сом (для «Подходящих»)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
             <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
           </div>
           <h3 className="sub-h">Доп. расходы и налог</h3>
           <p className="muted small" style={{ margin: 0 }}>Прибыль = цена подачи − закупка − доп. расходы − налог. В калькуляторе лота их можно поменять для конкретного тендера.</p>
           <CostsForm c={clean(s.costs)} onChange={(costs) => setS({ ...s, costs })} />
-          <label className="check" style={{ fontSize: 14 }}>
-            <input type="checkbox" checked={s.notify} onChange={(e) => setS({ ...s, notify: e.target.checked })} />
-            Присылать в Telegram новые тендеры с прибылью от {fmtMoney(s.minProfit)} сом (всем подтверждённым участникам)
-          </label>
           <p className="muted small" style={{ margin: 0 }}>
             В списках чистая прибыль оценивается при наценке {Math.round(s.markups[0] * 100)}% на закупку и только если такая подача укладывается в сумму лота. На странице тендера наценку считаете сами в калькуляторе лота.
           </p>

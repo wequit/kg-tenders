@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
-import { getSettings, saveSettings, recompute } from '@/lib/matchrun';
+import { getSettings, recompute } from '@/lib/matchrun';
 import { loadFit } from '@/lib/fitdata';
 
 
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
   const me = await memberUser();
   if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
-  const { supplier, file, date, rate, rows } = (await req.json()) as { supplier: string; file: string; date?: string; rate?: number; rows: Row[] };
+  const { supplier, file, date, rows } = (await req.json()) as { supplier: string; file: string; date?: string; rate?: number; rows: Row[] };
   if (!supplier || !Array.isArray(rows) || !rows.length) return NextResponse.json({ error: 'пустой прайс' }, { status: 400 });
   const seen = new Map<string, Row & { key: string }>();
   for (const r of rows) {
@@ -57,8 +57,6 @@ export async function POST(req: NextRequest) {
     `insert into pprice_files (owner, supplier, file, rows, price_date, uploaded_by, uploaded_at) values ($6, $1, $2, $3, $4, $5, now())
      on conflict (owner, supplier) do update set file = $2, rows = $3, price_date = $4, uploaded_by = $5, uploaded_at = now()`,
     [supplier, file, list.length, date || null, me.name, me.tg_id]);
-  // Курс из шапки прайса Альянса (USD, курс 90) — запоминаем, его можно поправить на странице.
-  if (rate && rate > 1) { const s = await getSettings(me.tg_id); s.rates[supplier] = rate; await saveSettings(me.tg_id, s); }
   const run = await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true });
   return NextResponse.json({ ok: true, saved: list.length, run });
 }
