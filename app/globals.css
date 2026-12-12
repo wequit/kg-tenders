@@ -839,3 +839,12 @@ a.brow:hover .lbl { color: var(--accent); }
 .bg-photo.preset::after { background: rgba(240, 243, 250, .18); }
 [data-theme='dark'] .bg-photo.preset::after { background: rgba(8, 10, 14, .38); }
 .shell.has-bg .page-head p, .shell.has-bg .pg > .muted { color: var(--text2); }
+/* Настройки — внизу сайдбара */
+.side-bottom { margin-top: auto; display: grid; gap: 2px; }
+.side-bottom + .side-me { margin-top: 0; }
+@media (max-width: 900px) { .side-bottom { margin: 0; display: flex; } .side-bottom + .side-me { margin-left: auto; } }
+
+/* Поверх фото-фона панели и карточки плотнее, чтобы текст читался */
+.shell.has-bg { --panel: rgba(255, 255, 255, .74); --card: rgba(255, 255, 255, .86); --soft: rgba(255, 255, 255, .55); --glass: rgba(255, 255, 255, .72); --side: rgba(255, 255, 255, .66); }
+[data-theme='dark'] .shell.has-bg { --panel: rgba(28, 30, 38, .74); --card: rgba(30, 32, 40, .86); --soft: rgba(255, 255, 255, .05); --glass: rgba(18, 20, 26, .74); --side: rgba(18, 20, 26, .68); }
+.shell.has-bg .card { -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); }
