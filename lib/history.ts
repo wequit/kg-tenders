@@ -76,10 +76,16 @@ export async function tenderHistory(t: { source: string; number: string | null; 
     for (let k = ts.length; k >= 1 && deals.length < 3; k--) {
       const use = ts.slice(0, k);
       if (k === 1 && use[0].length < 5) break;
-      const where = use.map((_, j) => `lower(replace(lot_name, 'ё', 'е')) like $${j + 2}`).join(' and ');
-      const rows = await sql.query(`select ${COLS} from results where ${OK} and number <> $1 and ${where} order by signed desc nulls last limit 40`,
-        [t.number || '', ...use.map((w) => `%${w}%`)]);
+      // Слово ищем с начала слова (не «...ноутбук» внутри другого слова).
+      const where = use.map((_, j) => `lower(replace(lot_name, 'ё', 'е')) ~ $${j + 2}`).join(' and ');
+      const rows = await sql.query(`select ${COLS} from results where ${OK} and number <> $1 and ${where} order by signed desc nulls last limit 80`,
+        [t.number || '', ...use.map((w) => `(^|[^а-яa-z0-9])${w.replace(/[^а-яa-z0-9ңөү]/g, '')}`)]);
       deals = rows.map(toDeal);
+      // Сравнимые по размеру (лимит от 1/5 до 5 раз от нашего лота) точнее говорят о скидке, чем мелкие закупки.
+      if (l.amount) {
+        const near = deals.filter((d) => d.limit >= l.amount! / 5 && d.limit <= l.amount! * 5);
+        if (near.length >= 5) deals = near;
+      }
       used = use;
     }
     const st = deals.length >= 3 ? stats(deals) : null;

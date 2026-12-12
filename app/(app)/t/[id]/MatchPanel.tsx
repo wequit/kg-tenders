@@ -166,6 +166,8 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
     <tr>
       <td className="txt">{it.text.slice(0, 260)}{it.text.length > 260 ? '…' : ''}
         {!!it.need?.length && <div className="small muted" style={{ marginTop: 4 }}>Из ТЗ прочитано: {it.need.length} характеристик{it.from_file ? ' (с учётом файла ТЗ)' : ''}</div>}
+        {!!it.manual?.length && it.chosen && <div className="small" style={{ marginTop: 4 }} title="Сайт эти пункты ТЗ не сверяет — проверьте у поставщика">
+          <span className="flag warm">Проверить вручную</span> {it.manual.join(', ')}</div>}
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
           {it.equiv && <span className="flag ok">Допускается эквивалент</span>}
           {it.strict_model && <span className="flag warm" title="В ТЗ указана конкретная модель без «или эквивалент» — замену могут не принять">Модель без эквивалента</span>}
