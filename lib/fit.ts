@@ -9,7 +9,7 @@ export type MatchRow = { profit: number | null; profit_est: number | null; profi
 
 export type FitKind = 'fit' | 'maybe' | 'partial' | 'over' | 'few' | 'none' | 'empty';
 export const FIT: Record<FitKind, { name: string; hint: string }> = {
-  fit: { name: 'Подходят', hint: 'Все позиции хотя бы одного лота нашлись точно или выбраны вручную, подача +12% укладывается в лимит' },
+  fit: { name: 'Подходят', hint: 'Все позиции хотя бы одного лота нашлись точно или выбраны вручную, подача с наценкой из настроек укладывается в лимит' },
   maybe: { name: 'По похожим', hint: 'Лот закрывается похожими позициями из прайсов — откройте и подтвердите совпадения' },
   partial: { name: 'Подходит частично', hint: 'Часть позиций лота есть в прайсах (можно у разных поставщиков), остальное докупить на стороне — прибыль считается по закрытой части' },
   over: { name: 'Дороже лимита', hint: 'Товары есть в прайсах, но себестоимость с наценкой выше суммы лота' },
@@ -22,7 +22,7 @@ export function classify(m: MatchRow): { kind: FitKind; reason: string } {
   const lots = m.summary || [];
   if ((m.profit || 0) > 0) {
     const ok = lots.filter((l) => l.profit > 0).length;
-    return { kind: 'fit', reason: `Прибыль ${fmtMoney(m.profit)} сом при +12%, подходят лоты: ${ok} из ${lots.length}` };
+    return { kind: 'fit', reason: `Прибыль ${fmtMoney(m.profit)} сом, подходят лоты: ${ok} из ${lots.length}` };
   }
   if ((m.profit_est || 0) > 0) return { kind: 'maybe', reason: `≈${fmtMoney(m.profit_est)} сом, если подтвердить похожие позиции` };
   // Совсем мелкая прибыль на закрытой части (меньше 10 тыс.) — это «мало совпадений», а не «подходит частично».

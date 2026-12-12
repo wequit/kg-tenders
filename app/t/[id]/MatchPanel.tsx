@@ -23,7 +23,7 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
   return (
     <div style={{ opacity: busy ? 0.6 : 1 }}>
       <div className="match-line" style={{ marginBottom: 12 }}>
-        {r.profit > 0 && <span className="profit">Прибыль {fmtMoney(r.profit)} сом</span>}
+        {r.profit > 0 && <span className="profit" title="Оценка при наценке из настроек — точнее в калькуляторе лота">Прибыль ≈{fmtMoney(r.profit)} сом</span>}
         {r.profit <= 0 && r.profit_est > 0 && <span className="profit est">Прибыль ≈{fmtMoney(r.profit_est)} сом по похожим</span>}
         {r.profit <= 0 && r.profit_est <= 0 && r.profit_part > 0 && <span className="profit est" title="Часть позиций из прайсов, остальное докупить на стороне">Частично: прибыль ≈{fmtMoney(r.profit_part)} сом по закрытой части</span>}
         <span className="mcount">Точно {r.items_exact} из {r.items_total}{r.items_possible ? `, похожих ${r.items_possible}` : ''}</span>
@@ -48,15 +48,14 @@ function Lot({ l, pick }: { l: LotResult; pick: (lot: number, item: number, key:
         <span className="sp">{l.limit != null ? `лимит ${fmtMoney(l.limit)} сом` : ''}</span>
       </div>
       {cost != null && cost > 0 ? (
-        <div className="mt-calc">
-          <div><span>Себестоимость{est ? ' (по похожим)' : ''}</span><b>{est ? '≈' : ''}{fmtMoney(cost)}</b></div>
-          {l.bids.map((b) => (
-            <div key={b.markup}><span>Подача +{Math.round(b.markup * 100)}%</span><b className={b.over ? 'bad' : ''}>{fmtMoney(b.bid)}</b>
-              <small className={b.over ? 'hot-text' : 'muted'}>{b.over ? 'выше лимита' : `прибыль ${fmtMoney(b.profit)}`}</small></div>
-          ))}
-          {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
-          <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
-        </div>
+        <>
+          <div className="mt-calc">
+            <div><span>Себестоимость{est ? ' (по похожим)' : ''}</span><b>{est ? '≈' : ''}{fmtMoney(cost)}</b></div>
+            {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
+            <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
+          </div>
+          <Calc cost={cost} limit={l.limit} markup={l.bids[0]?.markup ?? 0.1} />
+        </>
       ) : l.covered > 0 ? <Part l={l} /> : <p className="muted small">Ни одна позиция лота пока не закрыта прайсами. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
       {!!l.items.length && (
         <table className="mt-items">
@@ -70,7 +69,6 @@ function Lot({ l, pick }: { l: LotResult; pick: (lot: number, item: number, key:
 
 // Лот закрыт не целиком: что есть в прайсах (можно у разных поставщиков) и что докупать на стороне.
 function Part({ l }: { l: LotResult }) {
-  const bid = Math.round(l.part_cost * 1.12);
   return (
     <div className="mt-part">
       <div className="mt-part-head">
@@ -79,12 +77,35 @@ function Part({ l }: { l: LotResult }) {
       </div>
       <div className="mt-calc">
         <div><span>Себестоимость закрытых</span><b>{fmtMoney(l.part_cost)}</b></div>
-        <div><span>Подача на них +12%</span><b>{fmtMoney(bid)}</b>{l.part_limit != null && <small className={bid > l.part_limit ? 'hot-text' : 'muted'}>заказчик заложил {fmtMoney(l.part_limit)}</small>}</div>
-        <div><span>Прибыль по закрытой части</span><b className={l.part_profit > 0 ? 'good' : 'bad'}>{l.part_profit > 0 ? fmtMoney(l.part_profit) : 'нет'}</b></div>
+        {l.part_limit != null && <div><span>Заказчик заложил на них</span><b>{fmtMoney(l.part_limit)}</b></div>}
         <div><span>Докупить на стороне</span><b>{l.total - l.covered} поз.</b>
           <small className="muted">{l.rest_est != null ? `≈${fmtMoney(l.rest_est)} по ценам заказчика` : l.rest_budget != null ? `в лимите остаётся ${fmtMoney(l.rest_budget)}` : 'цены позиций не указаны'}</small></div>
       </div>
+      <Calc cost={l.part_cost} limit={l.part_limit ?? (l.limit != null ? l.limit - (l.rest_est ?? 0) : null)} markup={l.bids[0]?.markup ?? 0.1}
+        label={l.part_limit != null ? 'доля лимита на закрытые позиции' : l.rest_est != null ? 'лимит за вычетом недостающих' : 'лимит лота'} />
       {!!l.rest_items.length && <p className="small muted" style={{ margin: '6px 0 0' }}>Нет в прайсах — докупить: {l.rest_items.join('; ')}{l.total - l.covered > l.rest_items.length ? '…' : ''}</p>}
+    </div>
+  );
+}
+
+// Калькулятор наценки: ввёл % — видишь подачу и прибыль, ввёл цену подачи — видишь %.
+function Calc({ cost, limit, markup, label }: { cost: number; limit: number | null; markup: number; label?: string }) {
+  const [pct, setPct] = useState(String(Math.round(markup * 1000) / 10));
+  const [bid, setBid] = useState(String(Math.round(cost * (1 + markup))));
+  const b = Number(bid.replace(/\s/g, '')) || 0;
+  const profit = b - cost;
+  const over = limit != null && b > limit;
+  const maxPct = limit != null && cost > 0 ? Math.floor(((limit / cost) - 1) * 1000) / 10 : null;
+  const fromPct = (v: string) => { setPct(v); const p = Number(v.replace(',', '.')); if (!isNaN(p)) setBid(String(Math.round(cost * (1 + p / 100)))); };
+  const fromBid = (v: string) => { setBid(v); const x = Number(v.replace(/\s/g, '')); if (x > 0 && cost > 0) setPct(String(Math.round(((x / cost) - 1) * 1000) / 10)); };
+  return (
+    <div className="calc">
+      <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
+      <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
+      <div><span>Прибыль</span><b className={profit > 0 && !over ? 'good' : 'bad'}>{fmtMoney(profit)}</b></div>
+      <div><span>До лимита{label ? ` (${label})` : ''}</span>
+        {limit != null ? <b className={over ? 'bad' : 'good'}>{over ? `выше на ${fmtMoney(b - limit)}` : fmtMoney(limit - b)}</b> : <b>—</b>}
+        {maxPct != null && <small className="muted">максимум {maxPct > 0 ? `${maxPct}%` : 'нет запаса'}</small>}</div>
     </div>
   );
 }

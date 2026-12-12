@@ -94,7 +94,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
 
         <h2 className="sec">Сверка с прайсами</h2>
         {!catalog ? <div className="note-box">Прайсы не загружены, поэтому сверки нет. Загрузите их на странице <a href="/prices">«Прайсы»</a>, и здесь появятся подходящие тендеры, прибыль и разбивка по поставщикам.</div> : <>
-        <p className="muted" style={{ margin: 0 }}>По открытым тендерам на товары. «Подходят» — лот целиком закрывается прайсами и подача +12% укладывается в лимит; учтены и похожие совпадения.</p>
+        <p className="muted" style={{ margin: 0 }}>По открытым тендерам на товары. «Подходят» — лот целиком закрывается прайсами и подача с наценкой укладывается в лимит; учтены и похожие совпадения.</p>
         <div className="tiles">
           <a className="tile" href="/fit?tab=fit"><b>{exact.length}</b><span>подходят точно</span></a>
           <a className="tile" href="/fit?tab=maybe"><b>{good.length - exact.length}</b><span>подходят по похожим</span></a>
