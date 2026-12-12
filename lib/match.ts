@@ -38,14 +38,14 @@ const STOP = new Set(('для или при под над без все это �
 // «16 ГБ» → «16gb», «23,8"» → «23.8in» — чтобы цифры с единицами сравнивались между ТЗ и прайсом.
 function normText(s: string) {
   return s.toLowerCase().replace(/ё/g, 'е')
-    .replace(/(\d),(\d)/g, '$1.$2')
+    .replace(/(?<![a-z\d])(\d+),(\d)/g, '$1.$2')
     .replace(/(\d+(?:\.\d+)?)\s*(гб|gb|гигабайт)(?![a-zа-я])/g, '$1gb').replace(/(\d+(?:\.\d+)?)\s*(тб|tb|терабайт)(?![a-zа-я])/g, '$1tb')
     .replace(/(\d+(?:\.\d+)?)\s*(мб|mb)(?![a-zа-я])/g, '$1mb').replace(/(\d+(?:\.\d+)?)\s*("|''|”|дюйм[а-я]*|inch)/g, '$1in')
     .replace(/(\d+)\s*(вт|w)(?![a-zа-я])/g, '$1w').replace(/(\d+)\s*(ва|va)(?![a-zа-я])/g, '$1va').replace(/(\d+)\s*(мач|mah)(?![a-zа-я])/g, '$1mah')
     .replace(/(\d+)\s*(стр|страниц)[а-я]*/g, '$1стр');
 }
 // Код модели: латиница + цифры, не характеристика вроде 16gb, 1920x1080, ddr4, usb3.
-const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps)|\d+x\d+.*|(ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h)\d.*)$/;
+const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps)|\d+x\d+.*|\d+x[a-z]+.*|(emt|cores|threads|ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h)\d.*)$/;
 const isModel = (x: string) => x.length >= 4 && /[a-z]/.test(x) && /\d/.test(x) && !/[а-я]/.test(x) && !GENERIC.test(x);
 const stem = (w: string) => (/[а-я]/.test(w) ? w.slice(0, 6) : w);
 
@@ -107,8 +107,67 @@ export type ItemMatch = {
   tz_excerpt: string | null;
   status: 'pick' | 'exact' | 'spec' | 'possible' | 'none' | 'absent';   // spec — все характеристики ТЗ выполнены, absent — «нет у поставщиков»
   need: string[];   // характеристики, которые удалось прочитать из ТЗ
+  kit?: KitPart[];  // позиция — сборка из комплектующих (ПК по частям): что нашлось по каждой части
   chosen: Cand | null; cands: Cand[];
 };
+export type KitPart = { part: string; text: string; c: Cand | null };
+// Сборка ПК в одной позиции: «ПРОЦЕССОР … ПАМЯТЬ … НАКОПИТЕЛЬ … МОНИТОР …». Части ищем по отдельности.
+const KIT_PARTS: [string, RegExp][] = [
+  ['Процессор', /процессор/], ['Материнская плата', /материнск[а-я]* плат/], ['Память', /оперативн[а-я]* памят|(?<![а-я])памят[ьи]|(?<![а-я])озу(?![а-я])/],
+  ['Накопитель', /накопител|жестк[а-я]* диск/], ['Видеокарта', /видеокарт/], ['Блок питания', /блок[а-я]* питани/], ['Корпус', /(?<![а-я])корпус(?![а-я])/],
+  ['Кулер', /(?<![а-я])кулер/], ['Монитор', /(?<![а-я])монитор(?![а-я])/], ['Клавиатура/мышь', /клавиатур|(?<![а-я])мыш[ьи]/], ['ИБП', /(?<![а-я])ибп(?![а-я])/],
+];
+function kitSegments(text: string) {
+  const low = text.toLowerCase().replace(/ё/g, 'е');
+  const at: { i: number; part: string }[] = [];
+  for (const [part, re] of KIT_PARTS) {
+    const g = new RegExp(re.source, 'g');
+    for (const m of low.matchAll(g)) if (!at.some((x) => Math.abs(x.i - m.index!) < 3)) at.push({ i: m.index!, part });
+  }
+  at.sort((a, b) => a.i - b.i);
+  // Одна часть — один кусок: повтор («клавиатура/мышь») не начинает новый.
+  const segs: { part: string; text: string }[] = [];
+  at.forEach((x, k) => {
+    const end = k + 1 < at.length ? at[k + 1].i : text.length;
+    const prev = segs[segs.length - 1];
+    if (prev && prev.part === x.part) prev.text += text.slice(x.i, end); else segs.push({ part: x.part, text: text.slice(x.i, end) });
+  });
+  return segs;
+}
+function matchKit(idx: Index, text: string, limit: number | null): KitPart[] | null {
+  const segs = kitSegments(text);
+  if (new Set(segs.map((x) => x.part)).size < 3) return null;
+  const parts = segs.map((sg) => {
+    const { words, models } = tokenize(sg.text);
+    const hit = new Map<string, { e: Entry; n: number; w: number }>();
+    const share = (e: Entry) => [...e.words].filter((w) => words.has(w)).reduce((a, w) => a + idx.idf(w), 0) / (e.wsum || 1);
+    for (const m of models) for (const e of idx.byModel.get(m) || []) {
+      if (limit && e.som > limit) continue;
+      const x = hit.get(e.key); if (x) x.n++; else hit.set(e.key, { e, n: 1, w: share(e) });
+    }
+    // Модель не распознана (i5-12400, H610M) — берём позицию прайса, чьё название почти целиком есть в описании части.
+    if (!hit.size) for (const e of idx.items) {
+      if (limit && e.som > limit) continue;
+      const w = share(e);
+      if (w >= 0.6) hit.set(e.key, { e, n: 0, w });
+    }
+    const best = [...hit.values()].sort((a, b) => b.n - a.n || b.w - a.w || a.e.som - b.e.som)[0];
+    return { part: sg.part, text: sg.text.replace(/\s+/g, ' ').trim().slice(0, 160), c: best ? toCand(best.e, 1 + best.w, best.n ? 'модель' : `название ${Math.round(best.w * 100)}%`) : null };
+  });
+  // Сборка — когда хотя бы три части нашлись по модели, иначе это обычное описание с характеристиками.
+  return parts.filter((x) => x.c).length >= 3 ? parts : null;
+}
+function kitCand(kit: KitPart[]): Cand {
+  const got = kit.filter((x) => x.c);
+  const miss = kit.filter((x) => !x.c).map((x) => x.part.toLowerCase());
+  return {
+    key: 'kit:' + got.map((x) => x.c!.key).join('|'), supplier: [...new Set(got.map((x) => x.c!.supplier))].join(' + '),
+    name: 'Сборка: ' + got.map((x) => `${x.part.toLowerCase()} ${x.c!.code || ''} ${fmtSom(x.c!.som)}`.replace(/\s+/g, ' ')).join('; '),
+    code: null, som: got.reduce((a, x) => a + x.c!.som, 0), lead_days: Math.max(0, ...got.map((x) => x.c!.lead_days || 0)), score: 2,
+    why: `сборка: ${got.length} из ${kit.length} частей по моделям${miss.length ? `, нет: ${miss.join(', ')}` : ''}`,
+  };
+}
+const fmtSom = (v: number) => `${Math.round(v).toLocaleString('ru-RU')} с`;
 const toCand = (e: Entry, score: number, why: string): Cand =>
   ({ key: e.key, supplier: e.supplier, name: e.name, code: e.code, som: e.som, lead_days: e.lead_days, score: Math.round(score * 100) / 100, why });
 
@@ -169,6 +228,17 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null].filter(Boolean) as string[]);
   const qty = it.qty && it.qty > 0 ? it.qty : 1;
   const limit = it.price && it.price > 0 ? it.price : single && lotLimit ? lotLimit / qty : null;
+  // Сборка ПК по частям в одной позиции: считаем сумму частей, а не одну деталь как весь товар.
+  const kit = matchKit(idx, text0, limit);
+  if (kit) {
+    const kc = kitCand(kit);
+    const complete = kit.every((x) => x.c);
+    const kbase = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, need: [], kit, cands: [kc] };
+    if (pick === 'none') return { ...kbase, status: 'absent', chosen: null };
+    if (pick && pick !== kc.key) { const e = idx.byKey.get(pick); if (e) return { ...kbase, status: 'pick', chosen: toCand(e, 1, 'выбрано вручную') }; }
+    if (pick === kc.key) return { ...kbase, status: 'pick', chosen: kc };
+    return complete ? { ...kbase, status: 'exact', chosen: kc } : { ...kbase, status: 'possible', chosen: null };
+  }
   const { words, models } = tokenize(text);
   const need = extractParams(text);
   const needList = Object.keys(need).length;
@@ -282,7 +352,7 @@ function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
 }
 
 // Сумма опыта из требования: «не менее 1,5 млн сом», «1 740 000 сом», «100% от суммы лота/контракта».
-export function expNeed(text: string, total: number): number | null {
+export function expNeed(text: string, total: number, lotMax = total): number | null {
   const t = text.toLowerCase().replace(/ё/g, 'е').replace(/\u00a0/g, ' ');
   const vals: number[] = [];
   for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*(млн|миллион)/g)) vals.push(parseFloat(m[1].replace(',', '.')) * 1e6);
@@ -294,6 +364,8 @@ export function expNeed(text: string, total: number): number | null {
   if (vals.length) return Math.round(Math.max(...vals));
   const p = t.match(/(\d{1,3})\s*%[^.]{0,40}(сумм|стоимост|цен|лот|контракт|договор)/);
   if (p && total > 0) return Math.round((+p[1] / 100) * total);
+  // «на сумму не менее предусмотренной суммы лота» — сумма лота(ов).
+  if (lotMax > 0 && /сумм[а-я]* (лота|контракта|договора)|стоимост[а-я]* лота/.test(t)) return Math.round(/лота/.test(t) ? lotMax : total);
   return null;
 }
 
@@ -360,7 +432,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     slow_supplier: lots.some((l) => { const p = periodDays(l.period); return l.lead_days > 3 && p != null && p < l.lead_days + 6; }),
   };
   if (exp) {
-    flags.exp_need = expNeed(`${exp.title} ${exp.req}`, lots.reduce((a, l) => a + (l.limit || 0), 0));
+    flags.exp_need = expNeed(`${exp.title} ${exp.req}`, lots.reduce((a, l) => a + (l.limit || 0), 0), Math.max(0, ...lots.map((l) => l.limit || 0)));
     if (flags.exp_need != null) flags.exp_ok = (s.companies || []).filter((c) => c.sum >= flags.exp_need!).sort((a, b) => a.sum - b.sum)[0]?.name ?? null;
   }
   const items = lots.flatMap((l) => l.items);
