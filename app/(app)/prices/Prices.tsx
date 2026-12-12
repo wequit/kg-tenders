@@ -7,6 +7,9 @@ import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
 import { FIT } from '@/lib/fit';
 import { Sk } from '@/components/Skeleton';
+import dynamic from 'next/dynamic';
+const MapPrice = dynamic(() => import('./MapPrice'), { ssr: false });   // с разбором xlsx — грузится только при новом формате
+import type { Generic, PriceRow } from '@/lib/priceParse';
 
 type File = { supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
 type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
@@ -18,6 +21,7 @@ export default function Prices() {
   const [s, setS] = useState<Settings | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ file: string; g: Generic }[]>([]);
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ key: string; supplier: string; name: string; code: string; som: number; stock: string }[] | null>(null);
   async function search() {
@@ -34,21 +38,41 @@ export default function Prices() {
   useEffect(() => { load(); }, []);
   const runText = (r?: Run) => (r ? `Пересчитано тендеров: ${r.tenders}, позиций в каталоге: ${r.catalog}${r.notified ? `, отправлено в Telegram: ${r.notified}` : ''}.` : '');
 
+  async function send(file: string, p: { supplier: string; rows: PriceRow[]; date?: string; rate?: number }) {
+    const r = await fetch('/api/prices', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ supplier: p.supplier, file, date: p.date, rate: p.rate, rows: p.rows }) });
+    const j = await r.json();
+    say(r.ok ? `${p.supplier}: сохранено ${j.saved}. ${runText(j.run)}` : `${file}: ошибка — ${j.error || r.status}`);
+  }
+
+  // Знакомые прайсы (VS Trade, Альянс, Al-Style) загружаются сразу, любой другой — после проверки колонок.
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true); setLog([]);
-    const { parsePrice } = await import('@/lib/priceParse');
+    const { parseKnown, analyzePrice } = await import('@/lib/priceParse');
+    const todo: { file: string; g: Generic }[] = [];
     for (const file of Array.from(files)) {
       try {
         say(`${file.name}: читаю…`);
-        const p = parsePrice(await file.arrayBuffer(), file.name);
-        say(`${file.name}: это прайс ${p.supplier}, позиций ${p.rows.length}${p.rate ? `, курс ${p.rate}` : ''}${p.date ? `, от ${p.date}` : ''}. Загружаю…`);
-        const r = await fetch('/api/prices', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ supplier: p.supplier, file: file.name, date: p.date, rate: p.rate, rows: p.rows }) });
-        const j = await r.json();
-        say(r.ok ? `${p.supplier}: сохранено ${j.saved}. ${runText(j.run)}` : `${file.name}: ошибка — ${j.error || r.status}`);
+        const buf = await file.arrayBuffer();
+        const p = parseKnown(buf, file.name);
+        if (p) {
+          say(`${file.name}: это прайс ${p.supplier}, позиций ${p.rows.length}${p.rate ? `, курс ${p.rate}` : ''}${p.date ? `, от ${p.date}` : ''}. Загружаю…`);
+          await send(file.name, p);
+        } else {
+          todo.push({ file: file.name, g: analyzePrice(buf, file.name) });
+          say(`${file.name}: новый формат — проверьте колонки ниже и нажмите «Загрузить».`);
+        }
       } catch (e) { say(`${file.name}: ${(e as Error).message}`); }
     }
+    setPending(todo);
+    await load(); setBusy(false);
+  }
+  async function saveMapped(file: string, p: { supplier: string; rows: PriceRow[]; date: string }) {
+    setBusy(true);
+    say(`${file}: загружаю ${p.rows.length} позиций как «${p.supplier}»…`);
+    await send(file, p);
+    setPending((x) => x.filter((y) => y.file !== file));
     await load(); setBusy(false);
   }
 
@@ -101,10 +125,13 @@ export default function Prices() {
       <section className="panel">
         <h2>Загруженные прайсы</h2>
         <label className="drop">
-          <input type="file" multiple accept=".xls,.xlsx" style={{ display: 'none' }} disabled={busy} onChange={(e) => upload(e.target.files)} />
-          {busy ? 'Работаю…' : 'Загрузить прайсы: выберите файлы, можно сразу все три'}
+          <input type="file" multiple accept=".xls,.xlsx,.csv" style={{ display: 'none' }} disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
+          {busy ? 'Работаю…' : 'Загрузить прайсы: Excel или CSV любого поставщика, можно несколько файлов сразу'}
         </label>
         {!!log.length && <div className="note-box">{log.map((l, i) => <div key={i}>{l}</div>)}</div>}
+        {pending.map((x) => (
+          <MapPrice key={x.file} file={x.file} g={x.g} busy={busy} onSave={(p) => saveMapped(x.file, p)} onCancel={() => setPending((y) => y.filter((z) => z.file !== x.file))} />
+        ))}
         <table>
           <thead><tr><th>Поставщик</th><th>Файл</th><th>Позиций</th><th>Прайс на</th><th>Загрузил</th><th /></tr></thead>
           <tbody>
@@ -122,8 +149,9 @@ export default function Prices() {
         <div className="explain">
           <b>Где это хранится и как работает</b>
           <ol>
+            <li>Подходит прайс любого поставщика в Excel или CSV. Знакомые форматы (VS Trade, Альянс, Al-Style) разбираются сразу, в остальных сайт сам находит колонки с названием, кодом, ценой и наличием и показывает предпросмотр, чтобы вы проверили.</li>
             <li>Файл читается прямо в вашем браузере. На сайт уходят только позиции: название, код, цена, валюта, наличие. Сам файл нигде не хранится.</li>
-            <li>Прайсы, курсы, наценка, порог и юрлица — ваши личные: другие пользователи их не видят, у каждого своя сверка. Новый файл того же поставщика полностью заменяет старый.</li>
+            <li>Прайсы, курсы, наценка и порог — ваши личные: другие пользователи их не видят, у каждого своя сверка. Новый файл того же поставщика полностью заменяет старый.</li>
             <li>Каждый открытый тендер сверяется с прайсами: позиции из ТЗ ищутся по модели или артикулу, а если их нет, то по похожим характеристикам.</li>
             <li>Сверка запускается после каждой загрузки прайса и после каждого сбора тендеров (5 раз в день). Результат виден в разделе «Подходящие» и в карточке тендера.</li>
           </ol>
@@ -152,19 +180,15 @@ export default function Prices() {
         <section className="panel">
           <h2 style={{ margin: 0 }}>Настройки расчёта</h2>
           <div className="form-grid">
-            <label>Курс USD → сом, VS Trade<input type="number" step="0.01" value={rate('VS Trade')} onChange={(e) => setRate('VS Trade', e.target.value)} /></label>
-            <label>Курс USD → сом, Альянс<input type="number" step="0.01" value={rate('Альянс')} onChange={(e) => setRate('Альянс', e.target.value)} /></label>
+            <label>Курс USD → сом, по умолчанию<input type="number" step="0.01" value={rate('*')} onChange={(e) => setRate('*', e.target.value)} /></label>
+            {(info?.files || []).map((f) => (
+              <label key={f.supplier}>Курс USD → сом, {f.supplier}<input type="number" step="0.01" value={rate(f.supplier)} onChange={(e) => setRate(f.supplier, e.target.value)} /></label>
+            ))}
             <label>Курс тенге → сом<input type="number" step="0.001" value={s.kzt} onChange={(e) => setS({ ...s, kzt: Number(e.target.value) })} /></label>
             <label>Наценка для оценки прибыли в списках, %<input type="number" value={Math.round(s.markups[0] * 100)} onChange={(e) => setS({ ...s, markups: [Number(e.target.value) / 100, s.markups[1]] })} /></label>
             <label>Прибыль от, сом (фильтр и Telegram)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
             <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
           </div>
-          <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-            Опыт юрлиц по аналогичным поставкам (строка: «название = сумма в сомах»). По нему сайт проверяет требование «опыт не менее …»
-            <textarea rows={3} defaultValue={(s.companies || []).map((c) => `${c.name} = ${c.sum}`).join('\n')}
-              onBlur={(e) => setS({ ...s, companies: e.target.value.split('\n').map((x) => x.split('=')).filter((x) => x.length === 2 && x[0].trim())
-                .map(([n, v]) => ({ name: n.trim(), sum: Number(v.replace(/[^\d]/g, '')) || 0 })) })} />
-          </label>
           <label className="check" style={{ fontSize: 14 }}>
             <input type="checkbox" checked={s.notify} onChange={(e) => setS({ ...s, notify: e.target.checked })} />
             Присылать в Telegram новые тендеры с прибылью от {fmtMoney(s.minProfit)} сом (всем подтверждённым участникам)

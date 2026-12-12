@@ -117,7 +117,7 @@ export async function notify(owner: string, s: Settings, origin?: string) {
   const site = (origin || process.env.SITE_URL || 'https://taptymm.vercel.app').replace(/\/$/, '');
   const line = (r: Record<string, any>) => {
     const f = r.flags || {};
-    const warn = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.gopp === 'money' && !f.gopp_urgent && (f.gopp_today ? 'ГОПП деньгами: перевести сегодня' : 'ГОПП деньгами'), f.sample && 'образец', f.experience && (f.exp_ok ? '' : f.exp_need ? `опыт ${fmtMoney(f.exp_need)}, не хватает` : 'опыт')]
+    const warn = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.gopp === 'money' && !f.gopp_urgent && (f.gopp_today ? 'ГОПП деньгами: перевести сегодня' : 'ГОПП деньгами'), f.sample && 'образец']
       .filter(Boolean).join(', ');
     const covered = (r.summary || []).reduce((a: number, l: { covered?: number }) => a + (l.covered || 0), 0);
     const p = r.profit > 0 ? `прибыль ${fmtMoney(r.profit)} сом`

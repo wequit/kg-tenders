@@ -791,3 +791,5 @@ a.brow:hover .lbl { color: var(--accent); }
 :root:not([data-theme='dark']) .vcols { background: repeating-linear-gradient(to top, rgba(30, 40, 80, .08) 0 1px, transparent 1px 25%); }
 :root:not([data-theme='dark']) .card { -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); }
 :root:not([data-theme='dark']) .or::before, :root:not([data-theme='dark']) .or::after { background: rgba(30, 40, 80, .12); }
+.map-price { background: var(--raise); }
+.form-grid select { padding: 8px 10px; border: 1px solid var(--line2); border-radius: var(--r-sm); background: var(--field); color: var(--text); font-size: 14px; }
