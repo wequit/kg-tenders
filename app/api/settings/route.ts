@@ -5,7 +5,7 @@ import type { Settings } from '@/lib/match';
 
 export const maxDuration = 60;
 
-// Курсы, наценки, порог прибыли, уведомления. После сохранения всё пересчитывается.
+// Курсы, наценки, расходы и налоги, порог прибыли, уведомления. После сохранения всё пересчитывается.
 export async function POST(req: NextRequest) {
   const me = await memberUser();
   if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
@@ -20,6 +20,13 @@ export async function POST(req: NextRequest) {
   if (typeof body.notify === 'boolean') s.notify = body.notify;
   if (Array.isArray(body.companies)) s.companies = body.companies.slice(0, 10)
     .map((c) => ({ name: String(c?.name || '').slice(0, 60).trim(), sum: num(c?.sum, 0, 1e11) ?? 0 })).filter((c) => c.name);
+  if (body.costs && typeof body.costs === 'object') {
+    const c = body.costs as Record<string, unknown>;
+    const pct = (k: keyof typeof s.costs, hi = 100) => { const n = num(c[k], 0, hi); if (n != null) (s.costs as Record<string, unknown>)[k] = n; };
+    pct('delivery_pct'); pct('bank_pct'); pct('sales_pct'); pct('profit_pct'); pct('gopp_pct'); pct('contract_pct');
+    pct('delivery_fix', 1e8); pct('other_fix', 1e8);
+    if (typeof c.vat === 'boolean') s.costs.vat = c.vat;
+  }
   await saveSettings(me.tg_id, s);
   return NextResponse.json({ ok: true, settings: s, run: await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true }) });
 }

@@ -848,3 +848,12 @@ a.brow:hover .lbl { color: var(--accent); }
 .shell.has-bg { --panel: rgba(255, 255, 255, .74); --card: rgba(255, 255, 255, .86); --soft: rgba(255, 255, 255, .55); --glass: rgba(255, 255, 255, .72); --side: rgba(255, 255, 255, .66); }
 [data-theme='dark'] .shell.has-bg { --panel: rgba(28, 30, 38, .74); --card: rgba(30, 32, 40, .86); --soft: rgba(255, 255, 255, .05); --glass: rgba(18, 20, 26, .74); --side: rgba(18, 20, 26, .68); }
 .shell.has-bg .card { -webkit-backdrop-filter: blur(18px) saturate(170%); backdrop-filter: blur(18px) saturate(170%); }
+/* Калькулятор подачи с расходами */
+.calc2 { display: grid; gap: 6px; margin: 6px 0 10px; }
+.calc2 .calc { margin: 0; }
+.calc-break { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12.5px; color: var(--muted); align-items: center; padding: 0 4px; }
+.calc-break b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.calc-costs { padding: 10px 12px; border-radius: var(--r-md); background: var(--soft); border: 1px solid var(--line); display: grid; gap: 8px; }
+.form-grid.compact { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.form-grid.compact input { padding: 6px 8px; font-size: 13px; }
+.sub-h { margin: 6px 0 0; font-size: 14px; font-weight: 600; }

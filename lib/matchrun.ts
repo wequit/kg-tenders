@@ -11,7 +11,7 @@ export async function getSettings(owner: string): Promise<Settings> {
   const [row] = await sql.query('select v from settings where k = $1', [`match:${owner}`]);
   // Юрлица с опытом — личные: у нового пользователя их нет, пока сам не впишет.
   const v = (row?.v || { companies: [] }) as Partial<Settings>;
-  return { ...DEFAULT_SETTINGS, ...v, rates: { ...DEFAULT_SETTINGS.rates, ...(v.rates || {}) } };
+  return { ...DEFAULT_SETTINGS, ...v, rates: { ...DEFAULT_SETTINGS.rates, ...(v.rates || {}) }, costs: { ...DEFAULT_SETTINGS.costs, ...(v.costs || {}) } };
 }
 export async function saveSettings(owner: string, v: Settings) {
   await sql.query('insert into settings (k, v) values ($1, $2) on conflict (k) do update set v = $2', [`match:${owner}`, JSON.stringify(v)]);
