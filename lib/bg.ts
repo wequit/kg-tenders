@@ -1,7 +1,8 @@
 import { sql } from './db';
 
 // Личный фон сайта из Unsplash: что выбрал пользователь (хранится в settings под ключом bg:<id>).
-export type Bg = { id: string; url: string; color: string | null; author: string; author_url: string; photo_url: string };
+// preset — готовый градиент (без автора), иначе фото Unsplash.
+export type Bg = { id: string; url: string; color: string | null; author: string; author_url: string; photo_url: string; preset?: string };
 
 export async function getBg(owner: string): Promise<Bg | null> {
   try {
