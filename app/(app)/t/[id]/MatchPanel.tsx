@@ -33,10 +33,6 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
         {f.sample && <span className="flag warm">Упоминается образец</span>}
         {f.slow_supplier && <span className="flag warm">Срок поставки короче, чем везёт поставщик</span>}
       </div>
-      {f.experience && <div className="note-box" style={{ marginBottom: 12 }}><b>Опыт:</b> {f.experience}
-        {f.exp_need != null && <div style={{ marginTop: 4 }}><b className={f.exp_ok ? 'good' : 'bad'}>
-          {f.exp_ok ? `Нужно ≈${fmtMoney(f.exp_need)} сом — хватает у ${f.exp_ok}` : `Нужно ≈${fmtMoney(f.exp_need)} сом — ни у одного юрлица столько нет`}</b>
-          <span className="muted small"> (сумма прочитана из требования автоматически, юрлица задаются на странице «Прайсы»)</span></div>}</div>}
       {r.lots.map((l) => <Lot key={l.lot} l={l} pick={pick} />)}
       <button className="btn sm" onClick={() => exportCsv(id, r)}>Скачать расчёт в Excel (CSV)</button>
     </div>

@@ -1,4 +1,4 @@
-// Разбор прайсов поставщиков (VS Trade, Альянс, Al-Style) в единый каталог.
+// Разбор прайсов поставщиков в единый каталог: три знакомых формата (VS Trade, Альянс, Al-Style) и любой другой Excel/CSV.
 // Работает в браузере: файл читается на компьютере, на сайт уходит уже готовый список позиций.
 // Поставщик определяется по шапке файла, а не по имени.
 import * as XLSX from 'xlsx';
@@ -103,4 +103,115 @@ export function parsePrice(buf: ArrayBuffer, file: string): Parsed {
   if (/Номенклатура\.Код/.test(top)) return alliance(first);
   if (/Арт\.\|Наименование товара/.test(top)) return alStyle(first, file);
   throw new Error('Не узнал формат прайса. Поддерживаются VS Trade (DEALER_PRICE), Альянс (price.xls) и Al-Style.');
+}
+
+// ================= Любой другой прайс =================
+// Ищем строку заголовков по ключевым словам, угадываем колонки, а пользователь проверяет их в предпросмотре.
+export type Currency = PriceRow['currency'];
+export type Mapping = { sheet: string; header: number; name: number; code: number; price: number; stock: number; warranty: number; currency: Currency };
+export type Table = { sheet: string; rows: Cell[][] };
+export type Generic = { tables: Table[]; map: Mapping; sure: boolean; supplier: string; date: string };
+
+const RX = {
+  name: /наименован|название|номенклатур|товар|описание|продукц|позици|name|description|product|item/i,
+  code: /^код|артикул|^арт|sku|part|p\/n|модел|model|code|vendor/i,
+  price: /цена|стоим|price|прайс|дилер|опт|сом|usd|\$|тенге|kzt|руб/i,
+  retail: /розн|retail|ррц|мрц/i,
+  stock: /налич|остат|склад|кол-?во|количеств|stock|qty|available/i,
+  warranty: /гарант|warranty/i,
+};
+export function currencyOf(text: string): Currency | null {
+  if (/usd|\$|доллар|у\.?\s?е/i.test(text)) return 'USD';
+  if (/kzt|тенге|₸|тг\b/i.test(text)) return 'KZT';
+  if (/kgs|сом/i.test(text)) return 'KGS';
+  return null;
+}
+const priceNum = (v: Cell): number | null => {
+  if (isNum(v)) return v;
+  const s = str(v).replace(/[\s ]/g, '').replace(/[^\d.,-]/g, '');
+  if (!s || !/\d/.test(s)) return null;
+  const n = parseFloat(s.replace(/,(?=\d{1,2}$)/, '.').replace(/,/g, ''));
+  return isFinite(n) ? n : null;
+};
+
+function guessTable(t: Table): { map: Mapping; score: number } {
+  let best = { score: -1, header: -1, cols: {} as Record<string, number> };
+  t.rows.slice(0, 60).forEach((r, i) => {
+    const cells = (r || []).map(str);
+    const cols: Record<string, number> = {};
+    let nameW = 0;
+    cells.forEach((c, j) => {
+      if (!c || c.length > 60) return;
+      if (cols.code == null && /^(код|артикул|арт\b|sku|part|p\/n|модель|model)/i.test(c)) cols.code = j;
+      else if (!/(^|[^a-zа-я])(id|код|code)([^a-zа-я]|$)|№/i.test(c) && RX.name.test(c) && !RX.price.test(c)) {
+        // Наименование/описание важнее общего «товар».
+        const w = /наименован|название|описание|description|name/i.test(c) ? 2 : 1;
+        if (cols.name == null || w > nameW) { cols.name = j; nameW = w; }
+      }
+      else if (cols.code == null && RX.code.test(c)) cols.code = j;
+      else if (RX.price.test(c) && !RX.stock.test(c)) {
+        // Цена: дилерская/оптовая важнее розничной.
+        if (cols.price == null || (RX.retail.test(cells[cols.price]) && !RX.retail.test(c))) cols.price = j;
+      } else if (cols.stock == null && RX.stock.test(c)) cols.stock = j;
+      else if (cols.warranty == null && RX.warranty.test(c)) cols.warranty = j;
+    });
+    const score = (cols.name != null ? 3 : 0) + (cols.price != null ? 3 : 0) + (cols.code != null ? 1 : 0) + (cols.stock != null ? 1 : 0);
+    if (score > best.score) best = { score, header: i, cols };
+  });
+  const body = t.rows.slice(best.header + 1, best.header + 300);
+  const width = Math.max(0, ...body.map((r) => (r || []).length));
+  const stat = Array.from({ length: width }, (_, j) => {
+    let num = 0, txt = 0, len = 0;
+    for (const r of body) { const v = r?.[j]; if (priceNum(v) != null && !/[a-zа-я]{3}/i.test(str(v))) num++; else if (str(v)) { txt++; len += str(v).length; } }
+    return { num, txt, avg: txt ? len / txt : 0 };
+  });
+  const cols = { ...best.cols };
+  const texty = (j: number) => (stat[j] ? stat[j].txt * stat[j].avg : 0);
+  // Колонка названий должна быть текстовой: если там в основном числа — берём самую «текстовую».
+  if (cols.name != null && stat[cols.name] && stat[cols.name].num > stat[cols.name].txt) delete cols.name;
+  // Без заголовков: название — самый «текстовый» столбец, цена — самый числовой справа от него.
+  if (cols.name == null) cols.name = stat.reduce((b, _s, j) => (texty(j) > texty(b) ? j : b), 0);
+  if (cols.price == null) {
+    let bj = -1; stat.forEach((s, j) => { if (j !== cols.name && j !== cols.code && (bj < 0 || s.num > stat[bj].num)) bj = j; });
+    cols.price = bj;
+  }
+  const top = t.rows.slice(0, Math.max(1, best.header + 1)).flat().map(str).join(' ');
+  const hdrPrice = best.header >= 0 ? str(t.rows[best.header]?.[cols.price]) : '';
+  const currency = currencyOf(hdrPrice) || currencyOf(top) || 'KGS';
+  return {
+    score: best.score + (stat[cols.price]?.num || 0) / 50,
+    map: { sheet: t.sheet, header: best.score >= 3 ? best.header : -1, name: cols.name, code: cols.code ?? -1, price: cols.price, stock: cols.stock ?? -1, warranty: cols.warranty ?? -1, currency },
+  };
+}
+
+export function analyzePrice(buf: ArrayBuffer, file: string): Generic {
+  const wb = XLSX.read(buf, { type: 'array' });
+  const tables = wb.SheetNames.map((sheet) => ({ sheet, rows: XLSX.utils.sheet_to_json<Cell[]>(wb.Sheets[sheet], { header: 1, defval: null, raw: true }) }))
+    .filter((t) => t.rows.length > 1);
+  if (!tables.length) throw new Error('В файле нет таблиц.');
+  const g = tables.map((t) => guessTable(t)).sort((a, b) => b.score - a.score)[0];
+  const supplier = file.replace(/\.[^.]+$/, '').replace(/\d\d\.\d\d\.\d{2,4}/g, '').replace(/\s(на|от)\s*$/i, '').replace(/[_-]+/g, ' ').replace(/(^|\s)(прайс|price|лист|list|dealer|бишкек|алматы)(?=\s|$)/gi, ' ').replace(/\(?\d+\)?/g, '').replace(/\s+(на|от)\s*$/i, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Поставщик';
+  const date = (file.match(/(\d\d\.\d\d\.\d{4})/) || [])[1] || '';
+  return { tables, map: g.map, sure: g.score >= 6, supplier, date };
+}
+
+// Позиции по выбранным колонкам. Строка с названием без цены — заголовок раздела (категория).
+export function applyMapping(t: Table, m: Mapping, supplier: string): PriceRow[] {
+  const out: PriceRow[] = [];
+  let cat = '';
+  for (const r of t.rows.slice(m.header + 1)) {
+    if (!r) continue;
+    const name = str(r[m.name]);
+    const price = priceNum(r[m.price]);
+    if (!name) continue;
+    if (price == null || price <= 0) { if (name.length < 80 && r.filter((c) => str(c)).length <= 2) cat = name; continue; }
+    out.push({ supplier, city: '', lead_days: 3, category: cat, name, code: m.code >= 0 ? str(r[m.code]).replace(/\.0$/, '') : '',
+      brand: guessBrand(name), price, currency: m.currency, stock: m.stock >= 0 ? str(r[m.stock]) : '', warranty: m.warranty >= 0 ? str(r[m.warranty]) : '' });
+  }
+  return out;
+}
+
+// Знакомый формат (VS Trade, Альянс, Al-Style) — готовый разбор, иначе null.
+export function parseKnown(buf: ArrayBuffer, file: string): Parsed | null {
+  try { return parsePrice(buf, file); } catch { return null; }
 }

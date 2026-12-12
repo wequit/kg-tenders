@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 
 // Сердечко «В избранное»: на карточке и на странице тендера.
 export function Heart({ on }: { on: boolean }) {
@@ -17,9 +18,10 @@ export async function saveFav(id: string, on: boolean) {
 
 export default function FavButton({ id, initial, label = false }: { id: string; initial: boolean; label?: boolean }) {
   const [on, setOn] = useState(initial);
+  const router = useRouter();
   return (
     <button className={`fav ${on ? 'on' : ''} ${label ? 'with-label' : ''}`} title={on ? 'Убрать из избранного' : 'В избранное'} aria-pressed={on}
-      onClick={() => { setOn(!on); saveFav(id, !on); }}>
+      onClick={() => { setOn(!on); saveFav(id, !on).then(() => router.refresh()); }}>
       <Heart on={on} />{label && <span>{on ? 'В избранном' : 'В избранное'}</span>}
     </button>
   );

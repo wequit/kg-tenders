@@ -19,6 +19,7 @@ export const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
 
 // Каркас сайта: сайдбар с разделами и шапка с переключателем темы.
 // Переходы через <Link> — без перезагрузки страницы, сайдбар и шапка остаются на месте.
+// Разделы подгружаются заранее (prefetch) и держатся в кеше браузера 5 минут — переключение мгновенное.
 export default function Shell({ user, isAdmin, guest = false, children }: { user: string; isAdmin: boolean; guest?: boolean; children: React.ReactNode }) {
   const path = usePathname();
   // Гостю — только список тендеров.
@@ -31,7 +32,7 @@ export default function Shell({ user, isAdmin, guest = false, children }: { user
         <Link href="/" className="logo-word">Taptym</Link>
         <nav>
           {nav.map(([h, n, d]) => (
-            <Link key={h} href={h} className={on(h) ? 'on' : ''}><Icon d={d} /><span>{n}</span></Link>
+            <Link key={h} href={h} prefetch className={on(h) ? 'on' : ''}><Icon d={d} /><span>{n}</span></Link>
           ))}
         </nav>
         <div className="side-me">

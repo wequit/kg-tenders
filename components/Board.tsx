@@ -1,4 +1,5 @@
 'use client';
+import { useRouter } from 'next/navigation';
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
@@ -44,6 +45,7 @@ const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'
 let MEM: { cols?: string[]; rows?: unknown[][]; tenders?: Tender[] } | null = null;
 
 export default function Board({ user, guest = false }: { user: string; guest?: boolean }) {
+  const router = useRouter();   // после отметок сбрасываем кеш разделов, чтобы «Моё» и «Подходящие» показали новое
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -124,7 +126,6 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
       if (f.onlyMatched && !(t.items_exact || (f.useEst && t.items_possible))) return false;
       if (f.hideGoppUrgent && t.flags?.gopp_urgent) return false;
       if (f.hideSample && t.flags?.sample) return false;
-      if (f.hideExp && t.flags?.experience && !t.flags.exp_ok) return false;
       if (words.length || terms.length) {
         const hay = hayOf(t);
         if (words.length && !words.some((w) => hay.includes(w))) return false;
@@ -164,12 +165,13 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
     const on = !favs.has(id);
     const next = new Set(favs); if (on) next.add(id); else next.delete(id);
     setFavs(next);
-    saveFav(id, on).then(() => { try { sessionStorage.setItem('taptym.fav', JSON.stringify([...next])); } catch { /* */ } });
+    saveFav(id, on).then(() => { router.refresh(); try { sessionStorage.setItem('taptym.fav', JSON.stringify([...next])); } catch { /* */ } });
   }
 
   async function mark(id: string, patch: Partial<Pick<Tender, 'status' | 'assignee'>>) {
     setData((d) => d.map((t) => (t.id === id ? { ...t, ...patch, updated_by: user } : t)));
     await fetch('/api/mark', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, ...patch }) });
+    router.refresh();
   }
 
   const activeCount = Object.entries(f).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULT[k as keyof Filters])).length;
@@ -226,7 +228,6 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
             <Check on={f.useEst} onChange={() => set('useEst', !f.useEst)} label="Учитывать похожие и частичные" />
             <Check on={f.hideGoppUrgent} onChange={() => set('hideGoppUrgent', !f.hideGoppUrgent)} label="Скрыть ГОПП деньгами < 2 раб. дней" />
             <Check on={f.hideSample} onChange={() => set('hideSample', !f.hideSample)} label="Скрыть, где нужен образец" />
-            <Check on={f.hideExp} onChange={() => set('hideExp', !f.hideExp)} label="Скрыть, где нашего опыта не хватает" />
           </Group>
 
           <Group title="Сумма, сом">
@@ -389,7 +390,6 @@ function MatchLine({ t }: { t: Tender }) {
   const flags = fl ? [
     fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp_today ? ['hot', 'ГОПП: перевести сегодня'] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
     fl.sample ? ['warm', 'Образец'] : null,
-    fl.experience ? (fl.exp_ok ? ['ok', `Опыт ок: ${fl.exp_ok}`] : fl.exp_need ? ['hot', `Опыт ${fmtMoney(fl.exp_need)}: не хватает`] : ['warm', 'Опыт']) : null,
     fl.slow_supplier ? ['warm', 'Срок поставки короткий'] : null,
   ].filter(Boolean) as [string, string][] : [];
   const tone = (c: string): Tone => (c === 'hot' ? 'hot' : c === 'warm' ? 'warn' : 'info');
@@ -402,7 +402,7 @@ function MatchLine({ t }: { t: Tender }) {
         : pp > 0 ? <Pill tone="ok" dashed title="Лот закрыт частично: прибыль на позициях из прайсов, остальное докупить на стороне">Частично ≈{fmtMoney(pp)}</Pill> : null)}
       {!!t.items_total && (t.items_exact || t.items_possible)
         ? <Pill title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</Pill> : null}
-      {flags.map(([c, n]) => <Pill key={n} tone={tone(c)} title={n.startsWith('Опыт') ? fl?.experience || '' : ''}>{n}</Pill>)}
+      {flags.map(([c, n]) => <Pill key={n} tone={tone(c)} >{n}</Pill>)}
     </div>
   );
 }

@@ -18,7 +18,7 @@ export type Settings = {
   companies: { name: string; sum: number }[];   // подтверждённый опыт поставок юрлиц за последние годы, сом
 };
 export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
-  companies: [{ name: 'Син ПРО', sum: 3412474 }, { name: 'Мун Компани', sum: 3000000 }] };
+  companies: [] };
 
 export type TFile = { name: string; url: string };
 // tz — текст из прикреплённого файла ТЗ (docx/xlsx), его скачивает сборщик.

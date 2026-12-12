@@ -52,11 +52,10 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                       <td className="nowrap num">{fmtMoney(t.amount)}</td>
                       <td className="nowrap" title={fmtDate(t.deadline)}><Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill></td>
                       <td className="small">{t.reason}</td>
-                      <td title={f.experience || ''}><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                      <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         {f.gopp_urgent && <Pill tone="hot">ГОПП деньгами</Pill>}
                         {f.sample && <Pill tone="warn">образец</Pill>}
-                        {f.experience && (f.exp_ok ? <Pill tone="ok">опыт: {f.exp_ok}</Pill> : <Pill tone="warn">опыт</Pill>)}
-                        {!f.gopp_urgent && !f.sample && !f.experience && <span className="muted">—</span>}
+                        {!f.gopp_urgent && !f.sample && <span className="muted">—</span>}
                       </div></td>
                       <td className="small nowrap"><span className="dot" style={{ ['--c' as string]: st.color }} />{st.name}{t.assignee ? ` · ${t.assignee}` : ''}</td>
                     </tr>
