@@ -4,6 +4,9 @@ import { memberUser } from '@/lib/auth';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
 import TeamPanel from './TeamPanel';
+import MatchPanel from './MatchPanel';
+import { loadIndex, picksFor } from '@/lib/matchrun';
+import { computeTender, type TDetails } from '@/lib/match';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +29,8 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   if (!t) notFound();
   const comments = await sql.query('select id, author, text, created_at from comments where tender_id = $1 order by created_at', [t.id]);
   const d: Details = t.details || {};
+  const idx = d.lots?.length ? await loadIndex() : null;
+  const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor([t.id]))[t.id]) : null;
   const src = SOURCES[t.source];
   const left = daysLeft(t.deadline);
   const conds: [string, unknown][] = [
@@ -62,6 +67,14 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
 
           {!t.details && t.source !== 'tenders.kg' && (
             <div className="note-box">Подробности (лоты, товары, условия) ещё собираются. Они появятся после ближайшего сбора.</div>
+          )}
+
+          {!!d.lots?.length && (
+            <section className="d-section">
+              <h2>Сверка с прайсами</h2>
+              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />
+                : <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <a href="/prices">«Прайсы»</a>.</div>}
+            </section>
           )}
 
           {!!d.lots?.length && (

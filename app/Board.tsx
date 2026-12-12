@@ -9,23 +9,29 @@ export type Tender = {
   category: string | null; region: string | null; amount: number | null; published_at: string | null; deadline: string | null;
   url: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names: string | null;
   status: string; assignee: string | null; note: string | null; updated_by: string | null; updated_at: string | null; comments: number;
+  profit: number | null; profit_est: number | null; cost: number | null; items_total: number | null; items_exact: number | null; items_possible: number | null;
+  flags: { gopp: string | null; gopp_urgent: boolean; workdays: number | null; sample: boolean; experience: string | null; slow_supplier: boolean } | null;
 };
 
 type Filters = {
   q: string; preset: string; sources: string[]; kinds: string[]; regions: string[]; methods: string[]; okgz: string[];
   minSum: string; maxSum: string; minDays: string; maxDays: string; published: string; status: string;
   onlyNew: boolean; mine: boolean; sort: string;
+  minProfit: string; useEst: boolean; onlyMatched: boolean; hideGoppUrgent: boolean; hideSample: boolean; hideExp: boolean;
 };
 const DEFAULT: Filters = {
   q: '', preset: 'it', sources: Object.keys(SOURCES), kinds: ['Товары'], regions: [], methods: [], okgz: [],
   minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, sort: 'new',
+  minProfit: '', useEst: true, onlyMatched: false, hideGoppUrgent: true, hideSample: false, hideExp: false,
 };
+const profitOf = (t: Tender, est: boolean) => Math.max(t.profit || 0, est ? t.profit_est || 0 : 0);
 const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'], ['500 тыс.–2 млн', '500000', '2000000'], ['2–10 млн', '2000000', '10000000'], ['от 10 млн', '10000000', '']];
 
 export default function Board({ user, isAdmin }: { user: string; isAdmin: boolean }) {
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
+  const [minProfitDefault, setMinProfitDefault] = useState(40000);
   const [f, setF] = useState<Filters>(DEFAULT);
   const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(60);
@@ -38,7 +44,7 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
     fetch('/api/tenders').then(async (r) => {
       if (r.status === 401) return void (location.href = '/login');
       const j = await r.json();
-      setData(j.tenders); setRuns(j.sources || {}); setLoading(false);
+      setData(j.tenders); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
     });
   }, []);
   useEffect(() => { localStorage.setItem('taptym.filters', JSON.stringify(f)); }, [f]);
@@ -77,6 +83,12 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
       if (f.status !== 'active' && f.status !== 'all' && t.status !== f.status) return false;
       if (f.onlyNew && Date.parse(t.first_seen) < dayAgo) return false;
       if (f.mine && t.assignee !== user) return false;
+      const pmin = parseFloat(f.minProfit) || 0;
+      if (pmin && profitOf(t, f.useEst) < pmin) return false;
+      if (f.onlyMatched && !(t.items_exact || (f.useEst && t.items_possible))) return false;
+      if (f.hideGoppUrgent && t.flags?.gopp_urgent) return false;
+      if (f.hideSample && t.flags?.sample) return false;
+      if (f.hideExp && t.flags?.experience) return false;
       if (words.length) {
         const hay = norm(`${t.title} ${t.lot_names ?? ''} ${t.items ?? ''} ${t.category ?? ''} ${t.org} ${t.number}`);
         if (!words.some((w) => hay.includes(w))) return false;
@@ -88,6 +100,7 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
       deadline: (a, b) => Date.parse(a.deadline || '0') - Date.parse(b.deadline || '0'),
       sumDesc: (a, b) => (b.amount ?? -1) - (a.amount ?? -1),
       sumAsc: (a, b) => (a.amount ?? 9e15) - (b.amount ?? 9e15),
+      profit: (a, b) => profitOf(b, f.useEst) - profitOf(a, f.useEst),
     };
     return out.sort(by[f.sort] || by.new);
   }, [data, f, user]);
@@ -113,6 +126,7 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
           {f.q && <button className="x" onClick={() => set('q', '')}>×</button>}
         </div>
         <nav className="me">
+          <a href="/prices">Прайсы</a>
           {isAdmin && <a href="/team">Команда</a>}
           <span className="avatar" title={user}>{user.slice(0, 1).toUpperCase()}</span>
           <form method="post" action="/api/logout"><button className="link">Выйти</button></form>
@@ -141,6 +155,22 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
                 <button key={p.id} className={`chip ${f.preset === p.id && !f.q ? 'on' : ''}`} onClick={() => { set('preset', p.id); set('q', ''); }} title={p.words}>{p.name}</button>
               ))}
             </div>
+          </Group>
+
+          <Group title="По прайсам">
+            <div className="range">
+              <input type="number" placeholder="прибыль от, сом" value={f.minProfit} onChange={(e) => set('minProfit', e.target.value)} />
+            </div>
+            <div className="chips small">
+              {[['', 'Любая'], [String(minProfitDefault), `от ${Math.round(minProfitDefault / 1000)} тыс.`], ['100000', 'от 100 тыс.']].map(([v, n]) => (
+                <button key={n} className={`chip ${f.minProfit === v ? 'on' : ''}`} onClick={() => set('minProfit', v)}>{n}</button>
+              ))}
+            </div>
+            <Check on={f.onlyMatched} onChange={() => set('onlyMatched', !f.onlyMatched)} label="Есть товары из прайсов" />
+            <Check on={f.useEst} onChange={() => set('useEst', !f.useEst)} label="Учитывать похожие совпадения" />
+            <Check on={f.hideGoppUrgent} onChange={() => set('hideGoppUrgent', !f.hideGoppUrgent)} label="Скрыть ГОПП деньгами < 2 раб. дней" />
+            <Check on={f.hideSample} onChange={() => set('hideSample', !f.hideSample)} label="Скрыть, где нужен образец" />
+            <Check on={f.hideExp} onChange={() => set('hideExp', !f.hideExp)} label="Скрыть, где требуют опыт" />
           </Group>
 
           <Group title="Сумма, сом">
@@ -215,6 +245,7 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
               <option value="deadline">Скоро закончится подача</option>
               <option value="sumDesc">Сумма по убыванию</option>
               <option value="sumAsc">Сумма по возрастанию</option>
+              <option value="profit">Прибыль по прайсам</option>
             </select>
           </div>
 
@@ -245,6 +276,7 @@ function Card({ t, user, mark }: { t: Tender; user: string; mark: (id: string, p
       <a className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</a>
       <div className="card-org">{t.org}</div>
       {(t.items || t.lot_names) && <div className="card-items">{t.lots > 1 && <b>{t.lots} лотов: </b>}{(t.items || t.lot_names || '').slice(0, 220)}</div>}
+      <MatchLine t={t} />
       <div className="card-sum">
         <span className="sum">{t.amount != null ? `${fmtMoney(t.amount)} сом` : 'Сумма не указана'}</span>
         <span className="muted small">{t.method}</span>
@@ -283,5 +315,27 @@ function Check({ on, onChange, label, n, dot }: { on: boolean; onChange: () => v
       <span className="lbl">{label}</span>
       {n != null && <span className="n">{n}</span>}
     </label>
+  );
+}
+
+function MatchLine({ t }: { t: Tender }) {
+  const fl = t.flags;
+  const p = t.profit || 0, pe = t.profit_est || 0;
+  const flags = fl ? [
+    fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
+    fl.sample ? ['warm', 'Образец'] : null,
+    fl.experience ? ['warm', 'Опыт'] : null,
+    fl.slow_supplier ? ['warm', 'Срок поставки короткий'] : null,
+  ].filter(Boolean) as [string, string][] : [];
+  if (!t.items_total && !flags.length) return null;
+  return (
+    <div className="match-line">
+      {!!t.items_total && (p > 0
+        ? <span className="profit">Прибыль {fmtMoney(p)} сом</span>
+        : pe > 0 ? <span className="profit est" title="По похожим позициям из прайсов — проверить">Прибыль ≈{fmtMoney(pe)}</span> : null)}
+      {!!t.items_total && (t.items_exact || t.items_possible)
+        ? <span className="mcount" title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</span> : null}
+      {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n === 'Опыт' ? fl?.experience || '' : ''}>{n}</span>)}
+    </div>
   );
 }

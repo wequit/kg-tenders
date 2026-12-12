@@ -60,3 +60,54 @@ create table if not exists comments (
   created_at timestamptz not null default now()
 );
 create index if not exists comments_tender on comments (tender_id)
+;
+create table if not exists catalog (
+  key text primary key,               -- поставщик:код (или имя), стабилен между загрузками прайса
+  supplier text not null,
+  city text,
+  lead_days int,
+  category text,
+  name text not null,
+  code text,
+  brand text,
+  price numeric not null,
+  currency text not null,             -- USD | KGS | KZT
+  stock text,
+  warranty text,
+  updated_at timestamptz not null default now()
+);
+create index if not exists catalog_supplier on catalog (supplier);
+create table if not exists price_files (
+  supplier text primary key,
+  file text,
+  rows int,
+  price_date text,
+  uploaded_by text,
+  uploaded_at timestamptz not null default now()
+);
+create table if not exists settings (
+  k text primary key,
+  v jsonb not null
+);
+create table if not exists picks (
+  tender_id text not null references tenders(id) on delete cascade,
+  lot int not null,
+  item int not null,
+  catalog_key text not null,          -- ключ позиции каталога или 'none' (нет у поставщиков)
+  by_user text,
+  at timestamptz not null default now(),
+  primary key (tender_id, lot, item)
+);
+create table if not exists matches (
+  tender_id text primary key references tenders(id) on delete cascade,
+  cost numeric,                       -- себестоимость по закрытым лотам
+  profit numeric,                     -- прибыль при наценке 12% по точным и выбранным совпадениям
+  profit_est numeric,                 -- то же с учётом лучших возможных совпадений
+  items_total int,
+  items_exact int,
+  items_possible int,
+  flags jsonb,
+  summary jsonb,
+  computed_at timestamptz not null default now(),
+  notified_at timestamptz
+)
