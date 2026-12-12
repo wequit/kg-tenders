@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import BgPicker, { BgLayer } from './BgPicker';
+import type { Bg } from '@/lib/bg';
 
 const NAV: [string, string, string][] = [
   ['/', 'Все тендеры', 'M4 6h16M4 12h16M4 18h10'],
@@ -20,14 +22,16 @@ export const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
 // Каркас сайта: сайдбар с разделами и шапка с переключателем темы.
 // Переходы через <Link> — без перезагрузки страницы, сайдбар и шапка остаются на месте.
 // Разделы подгружаются заранее (prefetch) и держатся в кеше браузера 5 минут — переключение мгновенное.
-export default function Shell({ user, isAdmin, guest = false, children }: { user: string; isAdmin: boolean; guest?: boolean; children: React.ReactNode }) {
+export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, children }: { user: string; isAdmin: boolean; guest?: boolean; bg?: Bg | null; children: React.ReactNode }) {
   const path = usePathname();
+  const [bg, setBg] = useState<Bg | null>(bg0);
   // Гостю — только список тендеров.
   const nav = guest ? NAV.slice(0, 1) : isAdmin ? [...NAV, TEAM] : NAV;
   const on = (h: string) => (h === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(h));
   const title = path.startsWith('/t/') ? 'Тендер' : nav.find(([h]) => on(h))?.[1] || '';
   return (
-    <div className="shell">
+    <div className={`shell${bg ? ' has-bg' : ''}`}>
+      <BgLayer bg={bg} />
       <aside className="side">
         <Link href="/" className="logo-word">Taptym</Link>
         <nav>
@@ -44,7 +48,7 @@ export default function Shell({ user, isAdmin, guest = false, children }: { user
       <div className="shell-main">
         <header className="hdr">
           {path.startsWith('/t/') ? <Link href="/" className="hdr-back">← Все тендеры</Link> : <b className="hdr-title">{title}</b>}
-          <Theme />
+          <div className="hdr-tools">{!guest && <BgPicker bg={bg} onChange={setBg} />}<Theme /></div>
         </header>
         {children}
       </div>
