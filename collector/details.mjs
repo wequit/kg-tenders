@@ -96,7 +96,7 @@ async function jsfDetails(host, extId) {
               lots[i].items.push({
                 okgz: c[ix(/ОКГЗ/)] || null, unit: c[ix(/Единица/)] || null, qty: num(c[ix(/Количество/)]),
                 price: ix(/Цена/) >= 0 ? num(c[ix(/Цена/)]) : null, spec: (c[ix(/спецификац/i)] || '').slice(0, 2000) || null,
-                files: ix(/Файл/) >= 0 ? jsfLinks(rawCells[ix(/Файл/)] || '', pageUrl) : [],
+                files: ix(/файл/i) >= 0 ? jsfLinks(rawCells[ix(/файл/i)] || '', pageUrl) : [],
               });
             }
           }
@@ -176,7 +176,7 @@ async function gzDetails(extId) {
 const OUR = /^(30|31|32|35|38|39|42|48)\d{6}/;
 async function attachTz(d) {
   const cookie = d.cookie; delete d.cookie;
-  d.v = 2;
+  d.v = 3;   // 3: файлы позиций из колонки «Детальное описание товара в виде файла»
   const codes = (d.lots || []).flatMap((l) => [l.okgz, ...(l.items || []).map((i) => i.okgz)]).filter(Boolean);
   if (!codes.some((c) => OUR.test(String(c).replace(/^\s+/, '')))) return d;
   const jobs = [];
