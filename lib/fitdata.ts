@@ -12,7 +12,7 @@ export async function loadFit(): Promise<FitTender[]> {
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.region, t.amount::float8 as amount, t.deadline, t.published_at, t.source,
             coalesce(k.status, 'new') as status, k.assignee, (t.details is not null) as has_details, (m.tender_id is not null) as has_match,
-            m.profit::float8 as profit, m.profit_est::float8 as profit_est, m.items_total, m.items_exact, m.items_possible, m.summary, m.flags
+            m.profit::float8 as profit, m.profit_est::float8 as profit_est, coalesce(m.profit_part, 0)::float8 as profit_part, m.items_total, m.items_exact, m.items_possible, m.summary, m.flags
      from tenders t left join matches m on m.tender_id = t.id left join marks k on k.tender_id = t.id
      where t.deadline > now() and (t.kind is null or t.kind = 'Товары')`);
   return rows.map((r) => {

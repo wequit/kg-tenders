@@ -18,9 +18,11 @@ export type Settings = {
 };
 export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true };
 
-export type TItem = { okgz?: string | null; unit?: string | null; qty?: number | null; price?: number | null; spec?: string | null };
-export type TLot = { number?: string; name?: string; amount?: number | null; period?: string | null; condition?: string | null; items?: TItem[] };
-export type TDetails = { lots?: TLot[]; quals?: { title: string; req: string }[]; gopp?: string | null; related?: string | null };
+export type TFile = { name: string; url: string };
+// tz — текст из прикреплённого файла ТЗ (docx/xlsx), его скачивает сборщик.
+export type TItem = { okgz?: string | null; unit?: string | null; qty?: number | null; price?: number | null; spec?: string | null; files?: TFile[]; tz?: string | null };
+export type TLot = { number?: string; name?: string; amount?: number | null; period?: string | null; condition?: string | null; items?: TItem[]; files?: TFile[]; tz?: string | null };
+export type TDetails = { lots?: TLot[]; quals?: { title: string; req: string }[]; gopp?: string | null; related?: string | null; files?: TFile[]; tz?: string | null };
 
 export const priceSom = (c: Pick<CatItem, 'supplier' | 'price' | 'currency'>, s: Settings) =>
   Math.round(c.currency === 'KGS' ? c.price : c.currency === 'KZT' ? c.price * s.kzt : c.price * (s.rates[c.supplier] ?? s.rates['*'] ?? 87.5));
@@ -97,6 +99,10 @@ export function buildIndex(cat: CatItem[], s: Settings): Index {
 export type Cand = { key: string; supplier: string; name: string; code: string | null; som: number; lead_days: number | null; score: number; why: string };
 export type ItemMatch = {
   text: string; qty: number; unit: string | null; limit: number | null;
+  equiv: boolean;          // в ТЗ допускается эквивалент/аналог
+  from_file: boolean;      // характеристики взяты из прикреплённого файла ТЗ
+  strict_model: boolean;   // в ТЗ названа модель без «или эквивалент», а подобрана другая
+  tz_excerpt: string | null;
   status: 'pick' | 'exact' | 'spec' | 'possible' | 'none' | 'absent';   // spec — все характеристики ТЗ выполнены, absent — «нет у поставщиков»
   need: string[];   // характеристики, которые удалось прочитать из ТЗ
   chosen: Cand | null; cands: Cand[];
@@ -115,11 +121,47 @@ export function itemText(it: TItem) {
   return `${okgz}. ${it.spec || ''}`.trim();
 }
 
-export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single: boolean, pick?: string, lotName?: string): ItemMatch {
-  const text = itemText(it);
+// Описание «см. файл», «прикреплено», «согласно приложению» или слишком короткое — тогда смотрим текст файла ТЗ.
+const REF_RE = /прикреп|приложен|файл|см\.|согласно|во вложени|тех\.?\s*задани/i;
+export const EQUIV_RE = /эквивалент|аналог|или\s+лучше|не\s+хуже|или\s+выше/i;
+// Типы позиции: из описания (если это не ссылка на файл) и из названия по ОКГЗ.
+const itemHeads = (it: TItem) => {
+  const spec = (it.spec || '').trim();
+  return [REF_RE.test(spec) ? null : headStem(spec), headStem(okgzName(it.okgz))].filter(Boolean) as string[];
+};
+// Кусок текста ТЗ про эту позицию: строки от первого упоминания её типа (Ноутбук, Монитор…)
+// до строки, где начинается другая позиция лота (others — типы остальных позиций).
+export function tzWindow(text: string, it: TItem, lotName?: string, others: string[] = [], whole = false): string {
+  if (!text) return '';
+  const lines = text.split('\n');
+  const low = lines.map((x) => x.toLowerCase().replace(/ё/g, 'е'));
+  const keys = [...itemHeads(it), headStem(lotName || '')].filter(Boolean) as string[];
+  const stop = others.filter((o) => !keys.includes(o));
+  for (const k of keys) {
+    const i = low.findIndex((x) => x.includes(k));
+    if (i < 0) continue;
+    let out = lines[i], j = i + 1;
+    while (j < lines.length && out.length < 1200 && !stop.some((o) => low[j].includes(o))) out += '\n' + lines[j++];
+    return out.slice(0, 1500);
+  }
+  return whole && text.length <= 2000 ? text : '';
+}
+// Текст из файла ТЗ для позиции: сначала файл самой позиции, потом файл лота и тендера, если в описании ссылка на файл.
+export function tzFor(it: TItem, lot: TLot | undefined, d: TDetails | undefined): string {
+  const others = (lot?.items || []).filter((x) => x !== it).flatMap(itemHeads);
+  if (it.tz) return tzWindow(it.tz, it, lot?.name, others, true);
+  const spec = (it.spec || '').trim();
+  if (spec.length >= 25 && !REF_RE.test(spec)) return '';
+  return tzWindow(lot?.tz || '', it, lot?.name, others, (lot?.items || []).length === 1) || tzWindow(d?.tz || '', it, lot?.name, others);
+}
+
+export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single: boolean, pick?: string, lotName?: string, extra = ''): ItemMatch {
+  const text0 = itemText(it);
+  const text = extra ? `${text0}\n${extra}` : text0;
+  const flags = { equiv: EQUIV_RE.test(text), from_file: !!extra, strict_model: false, tz_excerpt: extra ? extra.slice(0, 600) : null };
   if (!okgzOurs(it.okgz) && !pick) {
     const qty0 = it.qty && it.qty > 0 ? it.qty : 1;
-    return { text: text.slice(0, 400), qty: qty0, unit: it.unit || null, limit: it.price || null, cands: [], need: [], status: 'none', chosen: null };
+    return { text: text0.slice(0, 400), qty: qty0, unit: it.unit || null, limit: it.price || null, ...flags, cands: [], need: [], status: 'none', chosen: null };
   }
   // Тип товара: первое значимое слово из ТЗ, из названия по ОКГЗ и из названия лота.
   const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null].filter(Boolean) as string[]);
@@ -163,7 +205,9 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const specOk = needList >= 2 && poss.length > 0 && poss[0].why.startsWith('все характеристики');
 
   const cands = [...ex, ...poss];
-  const base = { text: text.slice(0, 400), qty, unit: it.unit || null, limit, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`) };
+  // Модель названа в ТЗ без «или эквивалент», а точной модели в прайсах нет — подбор по характеристикам рискованный.
+  flags.strict_model = !ex.length && !flags.equiv && [...models].some((m) => /[a-z]{2,}/.test(m) && m.length >= 5);
+  const base = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`) };
   if (pick === 'none') return { ...base, status: 'absent', chosen: null };
   if (pick) {
     const e = idx.byKey.get(pick);
@@ -183,13 +227,21 @@ export type LotResult = {
   cost_est: number | null;    // себестоимость с лучшими возможными совпадениями
   bids: { markup: number; bid: number; profit: number; over: boolean }[];
   profit: number; profit_est: number; suppliers: string[]; lead_days: number;
+  // Частичное покрытие: часть позиций из прайсов, остальное докупается на стороне.
+  covered: number;              // позиций закрыто (точно, по характеристикам или вручную)
+  part_cost: number;            // себестоимость закрытых позиций
+  part_limit: number | null;    // сколько заказчик заложил на закрытые позиции (если цены позиций известны)
+  part_profit: number;          // прибыль на закрытых позициях при +12%, если остальное укладывается в лимит
+  rest_est: number | null;      // оценка недостающих позиций по ценам заказчика
+  rest_budget: number | null;   // сколько остаётся в лимите лота на недостающие позиции после нашей подачи
+  rest_items: string[];         // недостающие позиции, кратко
 };
 export type Flags = {
   gopp: 'money' | 'declaration' | 'none' | null; gopp_text: string | null; gopp_urgent: boolean; workdays: number | null;
   sample: boolean; experience: string | null; slow_supplier: boolean;
 };
 export type TenderResult = {
-  lots: LotResult[]; flags: Flags; cost: number; profit: number; profit_est: number;
+  lots: LotResult[]; flags: Flags; cost: number; profit: number; profit_est: number; profit_part: number;
   items_total: number; items_exact: number; items_possible: number;
 };
 
@@ -203,6 +255,26 @@ function lotCalc(cost: number, limit: number | null, s: Settings) {
 // Прибыль лота при меньшей наценке (12%), если подача укладывается в лимит.
 const lotProfit = (cost: number | null, limit: number | null, s: Settings) =>
   cost == null || cost <= 0 ? 0 : limit != null && cost * (1 + s.markups[0]) > limit ? 0 : round(cost * s.markups[0]);
+
+// Лот закрыт не целиком: считаем прибыль на закрытых позициях, а недостающие оцениваем по ценам заказчика.
+function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
+  const got = items.filter((x) => x.chosen);
+  const rest = items.filter((x) => !x.chosen);
+  const part_cost = round(got.reduce((a, x) => a + x.qty * x.chosen!.som, 0));
+  const sumLimit = (xs: ItemMatch[]) => (xs.length && xs.every((x) => x.limit != null) ? round(xs.reduce((a, x) => a + x.qty * x.limit!, 0)) : null);
+  const part_limit = sumLimit(got);
+  const rest_est = sumLimit(rest);
+  const bid = part_cost * (1 + s.markups[0]);
+  const rest_budget = limit != null && got.length ? round(limit - bid) : null;
+  // Закрытые позиции укладываются в свою долю лимита, а на остальное в лимите остаётся хотя бы оценка заказчика.
+  const room = part_limit != null ? part_limit : limit != null ? limit - (rest_est ?? 0) : null;
+  const okPart = got.length > 0 && rest.length > 0 && room != null && bid <= room && (rest_budget == null || rest_budget > 0);
+  return {
+    covered: got.length, part_cost, part_limit, rest_est, rest_budget,
+    part_profit: okPart ? round(part_cost * s.markups[0]) : 0,
+    rest_items: rest.map((x) => okgzName(x.text.split('. ')[0]) || x.text).map((x) => x.slice(0, 60)).slice(0, 6),
+  };
+}
 
 // Рабочие дни (пн–пт) от сегодня до дня подачи, не считая его, по времени Бишкека.
 export function workdaysUntil(deadline: string | Date | null, now = new Date()) {
@@ -223,21 +295,25 @@ export function goppKind(text: string | null | undefined): Flags['gopp'] {
   return 'money';
 }
 
-const SAMPLE_RE = /образ(ец|цы|ца|цов|цам)\b|предоставлени[ея] образ|демонстрац[а-я]+ (товара|образца)/i;
+const SAMPLE_RE = /образ(ец|цы|ца|цов|цам)(?![а-я])|предоставлени[ея] образ|демонстрац[а-я]+ (товара|образца)/i;
+// В файлах ТЗ «образец» бывает и в «образец заполнения», поэтому там ищем строже.
+const SAMPLE_TZ_RE = /(предостав|представ)[а-я]* образ|образ(ец|цы|цов) (товара|продукции)/i;
 const EXP_RE = /опыт|аналогичн/i;
 const periodDays = (p: string | null | undefined) => { const m = (p || '').match(/(\d+)\s*(к\.?\s*)?(календ|раб|дн|дней|день)/i); return m ? +m[1] : null; };
 
 export function computeTender(idx: Index, d: TDetails, deadline: string | Date | null, picks: Record<string, string> = {}): TenderResult {
   const s = idx.s;
   const lots: LotResult[] = (d.lots || []).map((l, li) => {
-    const items = (l.items || []).map((it, ii) => matchItem(idx, it, l.amount ?? null, (l.items || []).length === 1, picks[`${li}:${ii}`], l.name));
+    const items = (l.items || []).map((it, ii) => matchItem(idx, it, l.amount ?? null, (l.items || []).length === 1, picks[`${li}:${ii}`], l.name, tzFor(it, l, d)));
     const need = items.filter((x) => x.status !== 'absent');
     const full = items.length > 0 && items.every((x) => x.chosen);
     const cost = full ? round(items.reduce((a, x) => a + x.qty * x.chosen!.som, 0)) : null;
     const fullEst = items.length > 0 && items.every((x) => x.chosen || (x.status !== 'absent' && x.cands.length));
     const cost_est = fullEst ? round(items.reduce((a, x) => a + x.qty * (x.chosen || x.cands[0]).som, 0)) : null;
     const used = items.map((x) => x.chosen || x.cands[0]).filter(Boolean) as Cand[];
+    const part = partCalc(items, l.amount ?? null, s);
     return {
+      ...part,
       lot: li, number: l.number || null, name: l.name || '', limit: l.amount ?? null, period: l.period || null, items,
       total: items.length, exact: items.filter((x) => x.status === 'exact' || x.status === 'spec' || x.status === 'pick').length,
       possible: need.filter((x) => x.status === 'possible').length,
@@ -255,7 +331,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
   const flags: Flags = {
     gopp, gopp_text: d.gopp || null, workdays,
     gopp_urgent: gopp === 'money' && workdays != null && workdays < s.goppDays,
-    sample: SAMPLE_RE.test(all),
+    sample: SAMPLE_RE.test(all) || SAMPLE_TZ_RE.test([d.tz, ...(d.lots || []).flatMap((l) => [l.tz, ...(l.items || []).map((i) => i.tz)])].filter(Boolean).join('\n')),
     experience: exp ? `${exp.title}: ${exp.req}`.replace(/\s+/g, ' ').slice(0, 300) : null,
     slow_supplier: lots.some((l) => { const p = periodDays(l.period); return l.lead_days > 3 && p != null && p < l.lead_days + 6; }),
   };
@@ -265,6 +341,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     cost: lots.reduce((a, l) => a + (l.cost || 0), 0),
     profit: lots.reduce((a, l) => a + l.profit, 0),
     profit_est: lots.reduce((a, l) => a + Math.max(l.profit, l.profit_est), 0),
+    profit_part: lots.reduce((a, l) => a + (l.profit > 0 ? 0 : l.part_profit), 0),
     items_total: items.length,
     items_exact: items.filter((x) => x.status === 'exact' || x.status === 'spec' || x.status === 'pick').length,
     items_possible: items.filter((x) => x.status === 'possible').length,
@@ -276,5 +353,6 @@ export function summarize(r: TenderResult) {
   return r.lots.map((l) => ({
     lot: l.lot, number: l.number, name: l.name.slice(0, 120), limit: l.limit, cost: l.cost, cost_est: l.cost_est,
     total: l.total, exact: l.exact, possible: l.possible, profit: l.profit, profit_est: l.profit_est, bids: l.bids, suppliers: l.suppliers,
+    covered: l.covered, part_cost: l.part_cost, part_profit: l.part_profit, rest_est: l.rest_est, rest_budget: l.rest_budget, rest_items: l.rest_items,
   }));
 }

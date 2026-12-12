@@ -4,15 +4,18 @@ import { hasToken } from '@/lib/token';
 
 export const maxDuration = 60;
 
-// Сборщику: открытые тендеры, по которым ещё нет подробностей (сначала новые).
+// Сборщику: открытые тендеры без подробностей (сначала новые), потом тендеры с техникой,
+// собранные до появления текстов ТЗ из файлов (у них нет details.v).
 export async function GET(req: NextRequest) {
   if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const limit = Math.min(Number(req.nextUrl.searchParams.get('limit')) || 500, 5000);
   const rows = await sql.query(
     `select id, source, ext_id, org, title from tenders
-     where details is null and source in ('gov', 'okmot', 'goszakupki') and deadline > now()
-     order by published_at desc nulls last limit $1`, [limit]);
+     where source in ('gov', 'okmot', 'goszakupki') and deadline > now()
+       and (details is null or (details->>'v' is null
+         and exists (select 1 from unnest(okgz) c where left(c, 2) in ('30', '31', '32', '35', '38', '39', '42', '48'))))
+     order by (details is null) desc, published_at desc nulls last limit $1`, [limit]);
   return NextResponse.json(rows);
 }
 

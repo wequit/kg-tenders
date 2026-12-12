@@ -25,9 +25,9 @@ export async function GET(req: NextRequest) {
     `select t.id, t.source, t.number, t.title, t.org, t.region, t.amount::float8 as amount, t.deadline, t.url, t.details,
             coalesce(k.status, 'new') as status, k.assignee
      from matches m join tenders t on t.id = m.tender_id left join marks k on k.tender_id = t.id
-     where t.deadline > now() + make_interval(days => $2) and ${est ? 'greatest(m.profit, m.profit_est)' : 'm.profit'} >= $1
+     where t.deadline > now() + make_interval(days => $2) and ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} >= $1
        ${p.get('all') === '1' ? '' : "and coalesce(k.status, 'new') <> 'reject'"}
-     order by ${est ? 'greatest(m.profit, m.profit_est)' : 'm.profit'} desc limit $3`, [min, days, limit]);
+     order by ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} desc limit $3`, [min, days, limit]);
   const picks = await picksFor(rows.map((r) => r.id));
   const site = req.nextUrl.origin;
   const tenders = rows.map((t) => {
@@ -35,13 +35,14 @@ export async function GET(req: NextRequest) {
     return {
       id: t.id, link: `${site}/t/${encodeURIComponent(t.id)}`, portal: t.url, source: t.source, number: t.number, title: t.title, org: t.org,
       region: t.region, amount: t.amount, deadline: t.deadline, status: t.status, assignee: t.assignee,
-      profit: r.profit, profit_est: r.profit_est, cost: r.cost, items: `${r.items_exact}/${r.items_total} точно, ${r.items_possible} похожих`,
+      profit: r.profit, profit_est: r.profit_est, profit_part: r.profit_part, cost: r.cost, items: `${r.items_exact}/${r.items_total} точно, ${r.items_possible} похожих`,
       flags: r.flags,
       lots: r.lots.map((l) => ({
         lot: l.number || l.lot + 1, name: l.name, limit: l.limit, period: l.period, cost: l.cost, cost_est: l.cost_est,
         profit: l.profit, profit_est: l.profit_est, bids: l.bids, suppliers: l.suppliers,
+        covered: l.covered, part_cost: l.part_cost, part_profit: l.part_profit, rest_est: l.rest_est, rest_budget: l.rest_budget, rest_items: l.rest_items,
         items: l.items.map((i) => ({
-          text: i.text.slice(0, 200), qty: i.qty, unit: i.unit, limit: i.limit, status: i.status,
+          text: i.text.slice(0, 200), qty: i.qty, unit: i.unit, limit: i.limit, status: i.status, equiv: i.equiv, from_file: i.from_file,
           chosen: i.chosen && { supplier: i.chosen.supplier, name: i.chosen.name, som: i.chosen.som, why: i.chosen.why },
           top: i.chosen ? undefined : i.cands.slice(0, 3).map((c) => ({ supplier: c.supplier, name: c.name, som: c.som, why: c.why })),
         })),
@@ -50,7 +51,7 @@ export async function GET(req: NextRequest) {
   });
   return NextResponse.json({
     settings: { min_profit: min, markups: s.markups, rates: s.rates, est }, catalog: idx.items.length, count: tenders.length,
-    note: 'profit — прибыль при наценке 12% по точным/выбранным совпадениям; profit_est — с учётом похожих (проверять). flags.gopp_urgent — ГОПП деньгами и меньше 2 раб. дней.',
+    note: 'profit — прибыль при наценке 12% по точным/выбранным совпадениям; profit_est — с учётом похожих (проверять); profit_part — прибыль на закрытых позициях, если лот закрыт частично (остальное докупить на стороне, rest_est/rest_budget). flags.gopp_urgent — ГОПП деньгами и меньше 2 раб. дней.',
     tenders,
   });
 }

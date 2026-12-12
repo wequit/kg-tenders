@@ -40,7 +40,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
     { label: 'Подходят по похожим', value: good.length, href: '/fit?tab=maybe' },
     { label: 'Подходят точно', value: exact.length, href: '/fit?tab=fit' },
   ];
-  const why: Bar[] = (['over', 'partial', 'none', 'empty'] as const).map((k) => ({ label: FIT[k].name, value: all.filter((t) => t.kind === k).length, title: FIT[k].hint, href: `/fit?tab=${k}` }))
+  const why: Bar[] = (['partial', 'over', 'few', 'none', 'empty'] as const).map((k) => ({ label: FIT[k].name, value: all.filter((t) => t.kind === k).length, title: FIT[k].hint, href: `/fit?tab=${k}` }))
     .concat([{ label: 'Нет данных', value: all.filter((t) => t.kind === 'nodata').length, title: 'Подробности ещё не собраны', href: '/fit?tab=nodata' }]);
   const suppliers = group((t) => [...new Set((t.summary || []).filter((l) => l.profit > 0 || l.profit_est > 0).flatMap((l) => l.suppliers))]);
   const profitBySupplier = (() => {

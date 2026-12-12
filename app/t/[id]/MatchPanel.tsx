@@ -25,6 +25,7 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
       <div className="match-line" style={{ marginBottom: 12 }}>
         {r.profit > 0 && <span className="profit">Прибыль {fmtMoney(r.profit)} сом</span>}
         {r.profit <= 0 && r.profit_est > 0 && <span className="profit est">Прибыль ≈{fmtMoney(r.profit_est)} сом по похожим</span>}
+        {r.profit <= 0 && r.profit_est <= 0 && r.profit_part > 0 && <span className="profit est" title="Часть позиций из прайсов, остальное докупить на стороне">Частично: прибыль ≈{fmtMoney(r.profit_part)} сом по закрытой части</span>}
         <span className="mcount">Точно {r.items_exact} из {r.items_total}{r.items_possible ? `, похожих ${r.items_possible}` : ''}</span>
         {f.gopp === 'money' && <span className={`flag ${f.gopp_urgent ? 'hot' : 'warm'}`}>ГОПП деньгами{f.workdays != null ? ` · до подачи ${f.workdays} раб. дн.` : ''}</span>}
         {f.gopp === 'declaration' && <span className="flag ok">ГОПП декларацией</span>}
@@ -56,13 +57,34 @@ function Lot({ l, pick }: { l: LotResult; pick: (lot: number, item: number, key:
           {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
           <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
         </div>
-      ) : <p className="muted small">Не все позиции лота нашлись в прайсах — себестоимость не посчитать. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
+      ) : l.covered > 0 ? <Part l={l} /> : <p className="muted small">Ни одна позиция лота пока не закрыта прайсами. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
       {!!l.items.length && (
         <table className="mt-items">
           <thead><tr><th>Товар из ТЗ</th><th>Кол-во</th><th>Лимит/ед.</th><th style={{ width: '40%' }}>Из прайса</th><th>Цена/ед.</th><th>Сумма</th></tr></thead>
           <tbody>{l.items.map((it, i) => <ItemRow key={i} it={it} onPick={(k) => pick(l.lot, i, k)} />)}</tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+// Лот закрыт не целиком: что есть в прайсах (можно у разных поставщиков) и что докупать на стороне.
+function Part({ l }: { l: LotResult }) {
+  const bid = Math.round(l.part_cost * 1.12);
+  return (
+    <div className="mt-part">
+      <div className="mt-part-head">
+        <span className={`flag ${l.part_profit > 0 ? 'ok' : 'warm'}`}>Подходит частично: закрыто {l.covered} из {l.total} позиций</span>
+        {l.suppliers.length > 1 && <span className="muted small">поставщики: {l.suppliers.join(' + ')}</span>}
+      </div>
+      <div className="mt-calc">
+        <div><span>Себестоимость закрытых</span><b>{fmtMoney(l.part_cost)}</b></div>
+        <div><span>Подача на них +12%</span><b>{fmtMoney(bid)}</b>{l.part_limit != null && <small className={bid > l.part_limit ? 'hot-text' : 'muted'}>заказчик заложил {fmtMoney(l.part_limit)}</small>}</div>
+        <div><span>Прибыль по закрытой части</span><b className={l.part_profit > 0 ? 'good' : 'bad'}>{l.part_profit > 0 ? fmtMoney(l.part_profit) : 'нет'}</b></div>
+        <div><span>Докупить на стороне</span><b>{l.total - l.covered} поз.</b>
+          <small className="muted">{l.rest_est != null ? `≈${fmtMoney(l.rest_est)} по ценам заказчика` : l.rest_budget != null ? `в лимите остаётся ${fmtMoney(l.rest_budget)}` : 'цены позиций не указаны'}</small></div>
+      </div>
+      {!!l.rest_items.length && <p className="small muted" style={{ margin: '6px 0 0' }}>Нет в прайсах — докупить: {l.rest_items.join('; ')}{l.total - l.covered > l.rest_items.length ? '…' : ''}</p>}
     </div>
   );
 }
@@ -81,7 +103,13 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
   return (
     <tr>
       <td className="txt">{it.text.slice(0, 260)}{it.text.length > 260 ? '…' : ''}
-        {!!it.need?.length && <div className="small muted" style={{ marginTop: 4 }}>Из ТЗ прочитано: {it.need.length} характеристик</div>}</td>
+        {!!it.need?.length && <div className="small muted" style={{ marginTop: 4 }}>Из ТЗ прочитано: {it.need.length} характеристик{it.from_file ? ' (с учётом файла ТЗ)' : ''}</div>}
+        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
+          {it.equiv && <span className="flag ok">Допускается эквивалент</span>}
+          {it.strict_model && <span className="flag warm" title="В ТЗ указана конкретная модель без «или эквивалент» — замену могут не принять">Модель без эквивалента</span>}
+          {!it.chosen && <span className="flag warm">{it.status === 'possible' ? 'Подтвердить похожее или докупить на стороне' : 'Нет в прайсах — докупить на стороне'}</span>}
+        </div>
+        {it.tz_excerpt && <details className="small muted"><summary>Из файла ТЗ</summary><div style={{ whiteSpace: 'pre-wrap' }}>{it.tz_excerpt}</div></details>}</td>
       <td className="nowrap">{it.qty} {it.unit}</td>
       <td className="nowrap">{it.limit != null ? fmtMoney(it.limit) : '—'}</td>
       <td>

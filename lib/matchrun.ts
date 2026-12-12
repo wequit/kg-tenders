@@ -47,16 +47,16 @@ export async function recompute(opts: { ids?: string[]; origin?: string } = {}) 
     const out = rows.map((r) => {
       const res = computeTender(idx, r.details as TDetails, r.deadline, picks[r.id]);
       return {
-        tender_id: r.id, cost: res.cost, profit: res.profit, profit_est: res.profit_est, items_total: res.items_total,
+        tender_id: r.id, cost: res.cost, profit: res.profit, profit_est: res.profit_est, profit_part: res.profit_part, items_total: res.items_total,
         items_exact: res.items_exact, items_possible: res.items_possible, flags: res.flags, summary: summarize(res),
       };
     });
     await sql.query(
-      `insert into matches (tender_id, cost, profit, profit_est, items_total, items_exact, items_possible, flags, summary, computed_at)
-       select tender_id, cost, profit, profit_est, items_total, items_exact, items_possible, flags, summary, now()
-       from jsonb_to_recordset($1::jsonb) as x(tender_id text, cost numeric, profit numeric, profit_est numeric, items_total int,
+      `insert into matches (tender_id, cost, profit, profit_est, profit_part, items_total, items_exact, items_possible, flags, summary, computed_at)
+       select tender_id, cost, profit, profit_est, profit_part, items_total, items_exact, items_possible, flags, summary, now()
+       from jsonb_to_recordset($1::jsonb) as x(tender_id text, cost numeric, profit numeric, profit_est numeric, profit_part numeric, items_total int,
          items_exact int, items_possible int, flags jsonb, summary jsonb)
-       on conflict (tender_id) do update set cost = excluded.cost, profit = excluded.profit, profit_est = excluded.profit_est,
+       on conflict (tender_id) do update set cost = excluded.cost, profit = excluded.profit, profit_est = excluded.profit_est, profit_part = excluded.profit_part,
          items_total = excluded.items_total, items_exact = excluded.items_exact, items_possible = excluded.items_possible,
          flags = excluded.flags, summary = excluded.summary, computed_at = now()`,
       [JSON.stringify(out)]);
@@ -71,7 +71,7 @@ export async function recompute(opts: { ids?: string[]; origin?: string } = {}) 
 // При первом запуске просто помечаем всё как отправленное, чтобы не засыпать чат старыми тендерами.
 export async function notify(s: Settings, origin?: string) {
   const [{ n }] = await sql.query('select count(*)::int as n from matches where notified_at is not null');
-  const cond = `m.notified_at is null and t.deadline > now() and greatest(m.profit, m.profit_est) >= $1`;
+  const cond = `m.notified_at is null and t.deadline > now() and greatest(m.profit, m.profit_est, m.profit_part) >= $1`;
   if (!n || !s.notify) {
     await sql.query(`update matches m set notified_at = now() from tenders t where t.id = m.tender_id and ${cond}`, [s.minProfit]);
     return 0;
@@ -83,23 +83,26 @@ export async function notify(s: Settings, origin?: string) {
   const low = Math.min(s.minProfit, ...users.map((u) => u.min));
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.deadline, t.amount::float8 as amount, m.profit::float8 as profit, m.profit_est::float8 as profit_est,
-            m.items_total, m.items_exact, m.flags
+            coalesce(m.profit_part, 0)::float8 as profit_part, m.items_total, m.items_exact, m.flags, m.summary
      from matches m join tenders t on t.id = m.tender_id left join marks k on k.tender_id = t.id
      where ${cond} and coalesce(k.status, 'new') <> 'reject'
-     order by greatest(m.profit, m.profit_est) desc limit 30`, [low]);
+     order by greatest(m.profit, m.profit_est, m.profit_part) desc limit 30`, [low]);
   if (!rows.length) return 0;
   const site = (origin || process.env.SITE_URL || 'https://taptymm.vercel.app').replace(/\/$/, '');
   const line = (r: Record<string, any>) => {
     const f = r.flags || {};
     const warn = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.gopp === 'money' && !f.gopp_urgent && 'ГОПП деньгами', f.sample && 'образец', f.experience && 'опыт']
       .filter(Boolean).join(', ');
-    const p = r.profit > 0 ? `прибыль ${fmtMoney(r.profit)} сом` : `прибыль ≈${fmtMoney(r.profit_est)} сом (по похожим, проверить)`;
+    const covered = (r.summary || []).reduce((a: number, l: { covered?: number }) => a + (l.covered || 0), 0);
+    const p = r.profit > 0 ? `прибыль ${fmtMoney(r.profit)} сом`
+      : r.profit_est > 0 ? `прибыль ≈${fmtMoney(r.profit_est)} сом (по похожим, проверить)`
+      : `частично: закрыто ${covered} из ${r.items_total}, прибыль ≈${fmtMoney(r.profit_part)} сом по закрытой части, остальное докупить`;
     return `• ${r.title?.slice(0, 90)}\n  ${r.org?.slice(0, 60)}\n  ${fmtMoney(r.amount)} сом, ${p}, совпало ${r.items_exact}/${r.items_total}\n`
       + `  подача до ${fmtDate(r.deadline)}${warn ? ` · ⚠ ${warn}` : ''}\n  ${site}/t/${encodeURIComponent(r.id)}`;
   };
   let sent = 0;
   for (const u of users) {
-    const mine = rows.filter((r) => Math.max(r.profit, r.profit_est) >= u.min).slice(0, 12);
+    const mine = rows.filter((r) => Math.max(r.profit, r.profit_est, r.profit_part) >= u.min).slice(0, 12);
     if (!mine.length) continue;
     await tgSend(u.id, `Новые тендеры по прайсам (прибыль от ${fmtMoney(u.min)} сом):\n\n${mine.map(line).join('\n\n')}`.slice(0, 4000));
     sent++;

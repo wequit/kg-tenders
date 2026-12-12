@@ -11,9 +11,11 @@ import { computeTender, type TDetails } from '@/lib/match';
 
 export const dynamic = 'force-dynamic';
 
-type Item = { okgz?: string | null; unit?: string | null; qty?: number | null; price?: number | null; spec?: string | null };
-type Lot = { number?: string; name?: string; amount?: number | null; place?: string | null; period?: string | null; condition?: string | null; incoterm?: string | null; okgz?: string | null; items?: Item[] };
+type FileRef = { name: string; url: string };
+type Item = { okgz?: string | null; unit?: string | null; qty?: number | null; price?: number | null; spec?: string | null; files?: FileRef[]; tz?: string | null };
+type Lot = { number?: string; name?: string; amount?: number | null; place?: string | null; period?: string | null; condition?: string | null; incoterm?: string | null; okgz?: string | null; items?: Item[]; files?: FileRef[]; tz?: string | null };
 type Details = {
+  files?: FileRef[]; tz?: string | null;
   lots?: Lot[]; quals?: { title: string; req: string }[]; org_address?: string | null; org_phone?: string | null; org_inn?: string | null;
   currency?: string | null; validity_days?: string | number | null; gopp?: string | null; format?: string | null; eval?: string | null;
   payment?: string | null; prepayment?: string | null; guarantee?: string | null; related?: string | null; contact?: string | null;
@@ -95,6 +97,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
                     {l.condition && <span>{l.condition}</span>}
                     {l.okgz && <span>ОКГЗ: {l.okgz}</span>}
                   </div>
+                  <Files files={l.files} />
                   {!!l.items?.length && (
                     <table className="items">
                       <thead><tr><th>Товар / ОКГЗ</th><th>Кол-во</th><th>Цена за ед.</th><th>Техническая спецификация</th></tr></thead>
@@ -104,7 +107,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
                             <td>{it.okgz}</td>
                             <td className="nowrap">{it.qty ?? '—'} {it.unit}</td>
                             <td className="nowrap">{it.price != null ? fmtMoney(it.price) : '—'}</td>
-                            <td className="spec">{it.spec}</td>
+                            <td className="spec">{it.spec}<Files files={it.files} read={!!it.tz} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -112,6 +115,13 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
                   )}
                 </div>
               ))}
+            </section>
+          )}
+
+          {!!d.files?.length && (
+            <section className="d-section">
+              <h2>Файлы тендера</h2>
+              <Files files={d.files} read={!!d.tz} />
             </section>
           )}
 
@@ -148,5 +158,16 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
       </div>
     </div>
     </Shell>
+  );
+}
+
+// Ссылки на файлы портала; «прочитан» — текст файла ТЗ учтён в сверке с прайсами.
+function Files({ files, read }: { files?: FileRef[]; read?: boolean }) {
+  if (!files?.length) return null;
+  return (
+    <div className="small" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+      {files.map((f, i) => <a key={i} href={f.url} target="_blank" rel="noreferrer">📎 {f.name}</a>)}
+      {read && <span className="muted">· текст ТЗ учтён в сверке</span>}
+    </div>
   );
 }

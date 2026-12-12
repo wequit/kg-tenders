@@ -112,6 +112,8 @@ create table if not exists matches (
   notified_at timestamptz
 )
 ;
+alter table matches add column if not exists profit_part numeric
+;
 create table if not exists user_prefs (
   tg_id bigint primary key,
   notify boolean not null default true,
