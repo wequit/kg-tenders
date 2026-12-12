@@ -8,5 +8,5 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const user = await currentUser();
   if (!user) redirect('/login');
   if (user.role === 'pending') return <>{children}</>;
-  return <Shell user={user.name} isAdmin={user.role === 'admin'}>{children}</Shell>;
+  return <Shell user={user.name} isAdmin={user.role === 'admin'} guest={user.role === 'guest'}>{children}</Shell>;
 }

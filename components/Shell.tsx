@@ -19,9 +19,10 @@ export const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
 
 // Каркас сайта: сайдбар с разделами и шапка с переключателем темы.
 // Переходы через <Link> — без перезагрузки страницы, сайдбар и шапка остаются на месте.
-export default function Shell({ user, isAdmin, children }: { user: string; isAdmin: boolean; children: React.ReactNode }) {
+export default function Shell({ user, isAdmin, guest = false, children }: { user: string; isAdmin: boolean; guest?: boolean; children: React.ReactNode }) {
   const path = usePathname();
-  const nav = isAdmin ? [...NAV, TEAM] : NAV;
+  // Гостю — только список тендеров.
+  const nav = guest ? NAV.slice(0, 1) : isAdmin ? [...NAV, TEAM] : NAV;
   const on = (h: string) => (h === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(h));
   const title = path.startsWith('/t/') ? 'Тендер' : nav.find(([h]) => on(h))?.[1] || '';
   return (
@@ -36,7 +37,7 @@ export default function Shell({ user, isAdmin, children }: { user: string; isAdm
         <div className="side-me">
           <span className="avatar">{user.slice(0, 1).toUpperCase()}</span>
           <span className="side-name">{user}</span>
-          <form method="post" action="/api/logout"><button className="link small">Выйти</button></form>
+          <form method="post" action="/api/logout"><button className="link small">{guest ? 'Войти' : 'Выйти'}</button></form>
         </div>
       </aside>
       <div className="shell-main">

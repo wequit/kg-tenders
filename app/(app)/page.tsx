@@ -18,5 +18,5 @@ export default async function Home() {
       </main>
     );
   }
-  return <><Board user={user.name} /></>;
+  return <><Board user={user.name} guest={user.role === 'guest'} /></>;
 }

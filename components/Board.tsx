@@ -43,7 +43,7 @@ const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'
 // Последний список в памяти вкладки: при возврате на «Все тендеры» карточки видны сразу.
 let MEM: { cols?: string[]; rows?: unknown[][]; tenders?: Tender[] } | null = null;
 
-export default function Board({ user }: { user: string }) {
+export default function Board({ user, guest = false }: { user: string; guest?: boolean }) {
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -67,7 +67,7 @@ export default function Board({ user }: { user: string }) {
     else try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
     // Избранное — своё у каждого, грузим отдельно от общего списка.
     try { const c = sessionStorage.getItem('taptym.fav'); if (c) setFavs(new Set(JSON.parse(c))); } catch { /* */ }
-    fetch('/api/fav').then((r) => (r.ok ? r.json() : null)).then((j) => {
+    if (!guest) fetch('/api/fav').then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j) return;
       setFavs(new Set(j.ids));
       try { sessionStorage.setItem('taptym.fav', JSON.stringify(j.ids)); } catch { /* */ }
@@ -187,12 +187,12 @@ export default function Board({ user }: { user: string }) {
       <section className="stats">
         <Stat hero value={loading ? null : open.length.toLocaleString('ru-RU')} label={`открытых тендеров · +${newToday} за сутки`} />
         <Stat value={loading ? null : fmtBig(totalAll)} label="общая сумма открытых, сом" />
-        <Stat value={loading ? null : `${fitExact} / ${fitEst}`} label="подходят по прайсам: точно / по похожим" href="/fit" />
-        <Stat value={loading ? null : fmtMoney(potential)} label="возможная прибыль по подходящим, сом" tone="ok" href="/fit?tab=maybe" />
+        {!guest && <Stat value={loading ? null : `${fitExact} / ${fitEst}`} label="подходят по прайсам: точно / по похожим" href="/fit" />}
+        {!guest && <Stat value={loading ? null : fmtMoney(potential)} label="возможная прибыль по подходящим, сом" tone="ok" href="/fit?tab=maybe" />}
         <Stat value={loading ? null : String(soon)} label="подача в ближайшие 2 дня" tone="hot" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
-        <Stat value={loading ? null : `${inWork} / ${submitted}`} label="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
-        <Stat value={loading ? null : String(favs.size)} label={f.fav ? 'показано избранное' : 'в избранном'} tone="hot" onClick={() => set('fav', !f.fav)} />
-        <Stat value={loading ? null : String(mineCount)} label={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
+        {!guest && <Stat value={loading ? null : `${inWork} / ${submitted}`} label="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />}
+        {!guest && <Stat value={loading ? null : String(favs.size)} label={f.fav ? 'показано избранное' : 'в избранном'} tone="hot" onClick={() => set('fav', !f.fav)} />}
+        {!guest && <Stat value={loading ? null : String(mineCount)} label={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />}
         <Stat value={loading ? null : String(rows.length)} label={`по фильтрам · ${fmtBig(total)} сом`} />
         <div className="sources-status">
           {Object.entries(runs).map(([k, r]) => (
@@ -308,7 +308,7 @@ export default function Board({ user }: { user: string }) {
 
           {loading && <SkCards n={9} />}
           <div className="cards">
-            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} fav={favs.has(t.id)} onFav={() => toggleFav(t.id)} />)}
+            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} fav={favs.has(t.id)} onFav={() => toggleFav(t.id)} guest={guest} />)}
           </div>
           {!loading && qAll > rows.length && (
             <div className="hint-bar">По запросу «{f.q}» найдено ещё {qAll - rows.length} — их скрывают фильтры (сумма, срок, тип, источник, статус).
@@ -322,7 +322,7 @@ export default function Board({ user }: { user: string }) {
   );
 }
 
-function Card({ t, user, mark, fav, onFav }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void; fav: boolean; onFav: () => void }) {
+function Card({ t, user, mark, fav, onFav, guest }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void; fav: boolean; onFav: () => void; guest: boolean }) {
   const d = daysLeft(t.deadline);
   const src = SOURCES[t.source];
   const fresh = Date.parse(t.first_seen) > Date.now() - 864e5;
@@ -334,17 +334,18 @@ function Card({ t, user, mark, fav, onFav }: { t: Tender; user: string; mark: (i
         {t.region && <Pill>{t.region}</Pill>}
         {fresh && <Pill tone="accent">Новый</Pill>}
         <span className="deadline-slot" title={`Подача до ${fmtDate(t.deadline)}`}><Pill tone={d < 2 ? 'hot' : d < 5 ? 'warn' : 'neutral'} strong>⏱ {leftLabel(d)}</Pill></span>
-        <button className={`fav ${fav ? 'on' : ''}`} title={fav ? 'Убрать из избранного' : 'В избранное'} aria-pressed={fav} onClick={onFav}><Heart on={fav} /></button>
+        {!guest && <button className={`fav ${fav ? 'on' : ''}`} title={fav ? 'Убрать из избранного' : 'В избранное'} aria-pressed={fav} onClick={onFav}><Heart on={fav} /></button>}
       </div>
       <Link className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link>
       <div className="card-org">{t.org}</div>
       {(t.items || t.lot_names) && <div className="card-items">{t.lots > 1 && <b>{t.lots} лотов: </b>}{(t.items || t.lot_names || '').slice(0, 220)}</div>}
-      <MatchLine t={t} />
+      {!guest && <MatchLine t={t} />}
       <div className="card-sum">
         <span className="sum">{t.amount != null ? `${fmtMoney(t.amount)} сом` : 'Сумма не указана'}</span>
         <span className="muted small">{t.method}</span>
       </div>
       <div className="card-bottom">
+        {!guest && <>
         <select className="status" value={t.status} style={{ color: st.color, borderColor: `${st.color}55`, background: `${st.color}10` }}
           onChange={(e) => mark(t.id, { status: e.target.value })}>
           {Object.entries(STATUSES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}
@@ -354,6 +355,7 @@ function Card({ t, user, mark, fav, onFav }: { t: Tender; user: string; mark: (i
               <span className="avatar sm">{t.assignee.slice(0, 1).toUpperCase()}</span>{t.assignee === user ? 'Я' : t.assignee}
             </button>
           : <button className="btn sm" onClick={() => mark(t.id, { assignee: user })}>Взять</button>}
+        </>}
         <Link className="more-link" href={`/t/${encodeURIComponent(t.id)}`}>{t.comments > 0 && <span className="cm">💬 {t.comments}</span>}Подробнее →</Link>
       </div>
     </article>

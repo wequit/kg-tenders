@@ -83,7 +83,7 @@ export async function notify(s: Settings, origin?: string) {
   // У каждого свой порог (страница «Моё»), поэтому берём тендеры от самого низкого порога.
   const users = await sql.query(
     `select u.tg_id::text as id, coalesce(p.min_profit::float8, $1) as min from users u left join user_prefs p on p.tg_id = u.tg_id
-     where u.role in ('admin', 'member') and coalesce(p.notify, true)`, [s.minProfit]);
+     where u.role in ('admin', 'member') and u.tg_id > 0 and coalesce(p.notify, true)`, [s.minProfit]);
   const low = Math.min(s.minProfit, ...users.map((u) => u.min));
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.deadline, t.amount::float8 as amount, m.profit::float8 as profit, m.profit_est::float8 as profit_est,
