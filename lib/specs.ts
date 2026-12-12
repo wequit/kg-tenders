@@ -35,13 +35,14 @@ export function extractParams(raw: string): Params {
   let m: RegExpMatchArray | null;
 
   // Процессор
-  if ((m = t.match(/(?<![a-z\d])i([3579])(?:[\s-]\d{3,5}|\b)|core\s*(?:ultra\s*)?([3579])(?![\d.])|ryzen\s*([3579])|(?<![a-z\d])[cu]([3579])-\d{3}|ultra\s*([579])\b/)))
-    p.cpu = +(m[1] || m[2] || m[3] || m[4] || m[5]);
+  if ((m = t.match(/(?<![a-z\d])i([3579])(?:[\s-]\d{3,5}|\b)|core\s*(?:ultra\s*)?([3579])(?![\d.])|ryzen\s*([3579])|(?<![a-z\d])[cu]([3579])-\d{3}|ultra\s*([579])\b|intel\s*([3579])\s+\d{3}/)))
+    p.cpu = +(m[1] || m[2] || m[3] || m[4] || m[5] || m[6]);
   else if (/celeron|pentium|athlon|\bn\d{3,4}\b|intel\s*n\d/.test(t)) p.cpu = 1;
 
   // ОЗУ: «ОЗУ 16 ГБ», «оперативная память не менее 8 Gb», «16G D4», «8GB DDR4»
   // «4GB RAM 128GB ROM»: сначала «N GB RAM», иначе «RAM 128GB» приняли бы за ОЗУ 128 ГБ.
-  if ((m = t.match(/(?<![a-z\d.])(\d{1,3})\s*(?:gb|гб|g)\s*(?:ddr|d[345]\b|lpddr|ram)/)) ||
+  if ((m = t.match(/(?<![a-z\d.])(\d{1,3})\s*(?:gb|гб|g)\s*(?:ddr|d[345]\b|lpddr|ram|озу|оперативн)/)) ||
+      (m = t.match(/(?<![a-z\d.\/-])(\d{1,2})d[45]\b/)) ||
       (m = t.match(/(?:озу|оперативн[а-я]*(?:\s+памят[а-я]*)?|\bram\b)[^\d]{0,30}(\d{1,3})\s*(?:gb|гб|g\b)(?!\s*(?:rom|emmc|ufs|встроен))/)) ||
       (m = t.match(/\bddr[345]x?\s*(\d{1,3})\s*(?:gb|гб)/)) ||
       (m = t.match(/[\/,]\s*(\d{1,2})\s*gb?\s*[\/,]/)))
@@ -49,12 +50,13 @@ export function extractParams(raw: string): Params {
 
   // Накопитель: «SSD 512 ГБ», «512G PCIE», «1TB SSD», «накопитель не менее 256 Гб»
   if ((m = t.match(/(?:ssd|nvme|pcie|m\.2|накопител[а-я]*|жестк[а-я]* диск[а-я]*|hdd|встроенн[а-я]* памят[а-я]*)[^\d]{0,30}(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)(?![a-zа-я])/)) ||
-      (m = t.match(/(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)b?\s*(?:ssd|nvme|pcie|m\.2|hdd|emmc|rom|ufs)/)))
+      (m = t.match(/(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)b?\s*(?:ssd|nvme|pcie|m\.2|hdd|emmc|rom|ufs|пзу)/)) ||
+      (m = t.match(/[\/,]\s*(128|256|512|1024|2048)()\s*(?:pcie|ssd|nvme)/)))
     { const v = gb(m[1], m[2]); if (v >= 32) p.disk = v; }
 
   // Диагональ: 23.8", 27 дюймов, «/14 FHD», «диагональ не менее 65»
   if ((m = t.match(/(\d{2}(?:\.\d)?)\s*(?:"|''|”|″|дюйм|inch|in\b)/)) || (m = t.match(/диагонал[а-я]*[^\d]{0,25}(\d{2}(?:\.\d)?)/)) ||
-      (m = t.match(/\/\s*(1[0-8](?:\.\d)?)\s*(?:fhd|hd|wuxga|qhd|oled|ips)/)))
+      (m = t.match(/(?:^|[\s\/,])(\d{2}(?:\.\d)?)\s*(?:fhd|hd\b|hd\+|wuxga|wqxga|qhd|oled|ips|uhd|4k|2k|\d{3,4}\s*[x×х]\s*\d{3,4})/)))
     { const v = num(m[1]); if (v >= 10 && v <= 110) p.diag = v; }
 
   // Разрешение
@@ -73,7 +75,7 @@ export function extractParams(raw: string): Params {
     { const v = +m[1].replace(/\s/g, ''); if (v >= 300 && v <= 200000) p.pages = v; }
 
   // Мощность ИБП/стабилизатора
-  if ((m = t.match(/(\d{3,5})\s*(?:va|ва)(?![а-я])/)) || (m = t.match(/(\d{1,2}(?:\.\d)?)\s*(?:kva|ква)(?![а-я])/)))
+  if ((m = t.match(/(?<![a-z\d])(\d{3,5})\s*(?:va|ва)(?![a-zа-я])/)) || (m = t.match(/(\d{1,2}(?:\.\d)?)\s*(?:kva|ква)(?![а-я])/)))
     { const v = num(m[1]) * (/kva|ква/.test(m[0]) ? 1000 : 1); if (v >= 300) p.va = v; }
 
   if ((m = t.match(/(\d{1,2})\s*(?:-\s*)?(?:порт[а-я]*|port[s]?|x\s*rj-?45)/))) { const v = +m[1]; if (v >= 4 && v <= 52) p.ports = v; }
@@ -100,4 +102,16 @@ export function compare(need: Params, have: Params) {
     (good ? ok : fail).push(paramLabel(k, n));
   }
   return { ok, fail, known, total: Object.keys(need).length };
+}
+
+// Требования ТЗ, которые сверка не проверяет автоматически: показываем их, чтобы проверить глазами.
+const MANUAL: [RegExp, string][] = [
+  [/чехол|чехл/, 'чехол'], [/\bips\b/, 'матрица IPS'], [/wi-?fi/, 'Wi-Fi'], [/bluetooth|блютуз/, 'Bluetooth'], [/\blte\b|\b4g\b|\b5g\b|sim-?карт/, 'LTE/SIM'],
+  [/гаранти/, 'гарантия'], [/клавиатур/, 'клавиатура'], [/стилус/, 'стилус'], [/\bnfc\b/, 'NFC'], [/\bgps\b|глонасс/, 'GPS'],
+  [/камер[а-я]*[^.]{0,20}\d/, 'камера'], [/windows|лицензи/, 'ОС / лицензия'], [/сертификат/, 'сертификат'], [/стран[а-я]* (?:происхожден|производ)/, 'страна производства'],
+  [/процессор[^.]{0,40}(?:ядер|ггц|ghz|частот)/, 'процессор'], [/яркост|кд\/м|cd\/m|нит/, 'яркость'], [/\bhdmi\b|\busb\b|type-?c|rj-?45/, 'разъёмы'], [/вес[^а-я]|масс[аы]/, 'вес'],
+];
+export function manualChecks(raw: string): string[] {
+  const t = (raw || '').toLowerCase().replace(/ё/g, 'е');
+  return MANUAL.filter(([re]) => re.test(t)).map(([, n]) => n);
 }

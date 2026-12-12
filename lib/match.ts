@@ -1,6 +1,6 @@
 // Сверка позиций лотов с каталогом прайсов: точные совпадения по модели/артикулу,
 // возможные совпадения по словам, себестоимость, подача с наценкой, прибыль, флаги риска.
-import { extractParams, compare, type Params } from './specs';
+import { extractParams, compare, manualChecks, type Params } from './specs';
 
 // Чистая логика без базы: её используют пересчёт всех тендеров, страница тендера и JSON для Claude.
 
@@ -110,6 +110,7 @@ export type ItemMatch = {
   tz_excerpt: string | null;
   status: 'pick' | 'exact' | 'spec' | 'possible' | 'none' | 'absent';   // spec — все характеристики ТЗ выполнены, absent — «нет у поставщиков»
   need: string[];   // характеристики, которые удалось прочитать из ТЗ
+  manual?: string[]; // требования ТЗ, которые сверка не проверяет (чехол, IPS, LTE…)
   kit?: KitPart[];  // позиция — сборка из комплектующих (ПК по частям): что нашлось по каждой части
   chosen: Cand | null; cands: Cand[];
 };
@@ -282,7 +283,7 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const cands = [...ex, ...poss];
   // Модель названа в ТЗ без «или эквивалент», а точной модели в прайсах нет — подбор по характеристикам рискованный.
   flags.strict_model = !ex.length && !flags.equiv && [...models].some((m) => /[a-z]{2,}/.test(m) && m.length >= 5);
-  const base = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`) };
+  const base = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`), manual: manualChecks(text) };
   if (pick === 'none') return { ...base, status: 'absent', chosen: null };
   if (pick) {
     const e = idx.byKey.get(pick);
