@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { redirect, notFound } from 'next/navigation';
 import { sql, ensureSchema } from '@/lib/db';
-import { memberUser } from '@/lib/auth';
+import { viewerUser } from '@/lib/auth';
 import FavButton from '@/components/FavButton';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
@@ -22,7 +22,7 @@ type Details = {
 };
 
 export default async function TenderPage({ params }: { params: Promise<{ id: string }> }) {
-  const me = await memberUser();
+  const me = await viewerUser();
   if (!me) redirect('/login');
   await ensureSchema();
   const { id } = await params;
@@ -32,7 +32,8 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
      from tenders t left join marks m on m.tender_id = t.id where t.id = $1`, [decodeURIComponent(id), me.tg_id]);
   if (!t) notFound();
   const d: Details = t.details || {};
-  const idx = d.lots?.length ? await loadIndex() : null;
+  const guest = me.role === 'guest';
+  const idx = d.lots?.length && !guest ? await loadIndex() : null;
   const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor([t.id]))[t.id]) : null;
   const src = SOURCES[t.source];
   const left = daysLeft(t.deadline);
@@ -51,7 +52,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
             <span className="badge" style={{ color: src?.color, background: `${src?.color}14` }}>{src?.name || t.source}</span>
             {t.region && <span className="badge gray">{t.region}</span>}
             <span className="muted small">№ {t.number}</span>
-            <span style={{ marginLeft: 'auto' }}><FavButton id={t.id} initial={!!t.fav} label /></span>
+            {!guest && <span style={{ marginLeft: 'auto' }}><FavButton id={t.id} initial={!!t.fav} label /></span>}
           </div>
           <h1 className="d-title">{t.title}</h1>
           <div className="d-org">{t.org}</div>
@@ -142,7 +143,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
             </dl>
           </section>
 
-          {!!d.lots?.length && (
+          {!!d.lots?.length && !guest && (
             <section className="d-section">
               <h2>Сверка с прайсами</h2>
               {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />

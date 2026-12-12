@@ -135,3 +135,15 @@ create table if not exists favorites (
   at timestamptz not null default now(),
   primary key (tg_id, tender_id)
 )
+;
+alter table users add column if not exists email text
+;
+alter table users add column if not exists google_sub text
+;
+alter table users add column if not exists pass_hash text
+;
+create unique index if not exists users_email on users (lower(email))
+;
+create unique index if not exists users_google on users (google_sub)
+;
+create sequence if not exists user_ids start 1

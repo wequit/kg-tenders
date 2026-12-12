@@ -8,19 +8,19 @@ const ROLE: Record<string, string> = { admin: 'Админ', member: 'Участ�
 export default async function Team() {
   const me = await currentUser();
   if (me?.role !== 'admin') redirect('/');
-  const users = await sql.query("select tg_id::text, name, username, role, last_login from users order by role = 'pending' desc, name");
+  const users = await sql.query("select tg_id::text, name, username, email, google_sub is not null as google, role, last_login from users order by role = 'pending' desc, name");
   return (
     <>
     <main className="page">
       <h1>Команда</h1>
-      <p className="muted">Коллега входит через Telegram на сайте, после этого появляется здесь. Нажмите «Подтвердить», и он увидит тендеры.</p>
+      <p className="muted">Коллега входит на сайте через Telegram, Google или почту, после этого появляется здесь. Нажмите «Подтвердить», и он увидит тендеры.</p>
       <table>
-        <thead><tr><th>Имя</th><th>Telegram</th><th>Роль</th><th /></tr></thead>
+        <thead><tr><th>Имя</th><th>Вход</th><th>Роль</th><th /></tr></thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.tg_id}>
               <td>{u.name}</td>
-              <td>{u.username ? <a href={`https://t.me/${u.username}`}>@{u.username}</a> : '—'}</td>
+              <td>{u.username ? <a href={`https://t.me/${u.username}`}>@{u.username}</a> : u.email ? `${u.google ? 'Google' : 'Почта'}: ${u.email}` : Number(u.tg_id) > 0 ? 'Telegram' : '—'}</td>
               <td>{ROLE[u.role]}</td>
               <td>
                 {u.tg_id !== me.tg_id && (

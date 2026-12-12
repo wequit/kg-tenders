@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
-import { memberUser } from '@/lib/auth';
+import { viewerUser } from '@/lib/auth';
 import { memo } from '@/lib/memo';
 
 export const dynamic = 'force-dynamic';
@@ -9,7 +9,9 @@ export const dynamic = 'force-dynamic';
 // Список берёт готовую выжимку tenders.brief, а не разбирает тяжёлые подробности (в них теперь и тексты ТЗ).
 export async function GET() {
   const t0 = Date.now();
-  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const me = await viewerUser();
+  if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const guest = me.role === 'guest';
   await ensureSchema();
   const t1 = Date.now();
   // 20 секунд держим готовый список в памяти: переходы туда-обратно не дёргают базу.
@@ -39,8 +41,10 @@ export async function GET() {
   const sources: Record<string, { at: string; open?: number; error?: string }> = {};
   for (const r of runs) for (const [k, v] of Object.entries(r.report || {})) sources[k] ??= { at: r.at, ...(v as object) };
   // Столбцами, а не объектами: имена полей не повторяются в каждой из ~2500 строк (ответ почти вдвое меньше).
-  const cols = tenders.length ? Object.keys(tenders[0]) : [];
-  const rows = tenders.map((t) => cols.map((c) => t[c]));
-  return NextResponse.json({ cols, rows, sources, minProfit: st?.v?.minProfit ?? 40000 },
+  // Гостю не отдаём сверку с прайсами (себестоимость, прибыль, флаги) и отметки команды.
+  const HIDE = new Set(['profit', 'profit_est', 'profit_part', 'cost', 'items_total', 'items_exact', 'items_possible', 'flags', 'assignee', 'updated_by', 'comments']);
+  const cols = tenders.length ? Object.keys(tenders[0]).filter((c) => !guest || !HIDE.has(c)) : [];
+  const rows = tenders.map((t) => cols.map((c) => (guest && c === 'status' ? 'new' : t[c])));
+  return NextResponse.json({ cols, rows, sources: guest ? {} : sources, minProfit: st?.v?.minProfit ?? 40000 },
     { headers: { 'Server-Timing': `auth;dur=${t1 - t0}, db;dur=${t2 - t1}` } });
 }
