@@ -7,9 +7,11 @@ export const dynamic = 'force-dynamic';
 // Все открытые тендеры с краткой сводкой подробностей и отметками команды.
 // Список берёт готовую выжимку tenders.brief, а не разбирает тяжёлые подробности (в них теперь и тексты ТЗ).
 export async function GET() {
+  const t0 = Date.now();
   if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
-  const tenders = await sql.query(
+  const t1 = Date.now();
+  const [tenders, runs, [st]] = await Promise.all([sql.query(
     `select t.id, t.source, t.number, t.title, t.org, t.kind, t.method, t.category, t.region, t.amount::float8 as amount,
             t.published_at, t.deadline, t.first_seen, t.okgz,
             (t.details is not null) as has_details,
@@ -25,12 +27,14 @@ export async function GET() {
      from tenders t left join marks m on m.tender_id = t.id left join matches x on x.tender_id = t.id
        left join (select tender_id, count(*)::int as n from comments group by tender_id) c on c.tender_id = t.id
      where t.deadline > now() - interval '1 day'
-     order by t.published_at desc nulls last`,
-  );
-  // Последний результат по каждому порталу.
-  const runs = await sql.query('select at, report from runs order by id desc limit 50');
+     order by t.published_at desc nulls last`),
+    // Последний результат по каждому порталу.
+    sql.query('select at, report from runs order by id desc limit 50'),
+    sql.query("select v from settings where k = 'match'"),
+  ]);
+  const t2 = Date.now();
   const sources: Record<string, { at: string; open?: number; error?: string }> = {};
   for (const r of runs) for (const [k, v] of Object.entries(r.report || {})) sources[k] ??= { at: r.at, ...(v as object) };
-  const [st] = await sql.query("select v from settings where k = 'match'");
-  return NextResponse.json({ tenders, sources, minProfit: st?.v?.minProfit ?? 40000 });
+  return NextResponse.json({ tenders, sources, minProfit: st?.v?.minProfit ?? 40000 },
+    { headers: { 'Server-Timing': `auth;dur=${t1 - t0}, db;dur=${t2 - t1}` } });
 }
