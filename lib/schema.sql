@@ -115,5 +115,5 @@ create table if not exists matches (
 create table if not exists user_prefs (
   tg_id bigint primary key,
   notify boolean not null default true,
-  min_profit numeric                 -- свой порог прибыли для Telegram; пусто — общий
+  min_profit numeric                 -- свой порог прибыли для Telegram, пусто = общий
 )
