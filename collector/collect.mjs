@@ -29,6 +29,8 @@ function isoDate(s) {
 }
 const num = (s) => { const v = parseFloat(String(s ?? '').replace(/[\s ]/g, '').replace(',', '.')); return isNaN(v) ? null : v; };
 const isOpen = (t) => t.deadline && Date.parse(t.deadline) > NOW;
+// Заказчики всех просмотренных тендеров (и закрытых): нужны для истории итогов (/api/results).
+const ORGS = [];
 
 class Jar {
   constructor() { this.c = {}; }
@@ -91,6 +93,7 @@ async function collectJsf(source, host, maxDays) {
         url: `https://${host}/popp/view/order/view.xhtml?id=${id}`,
       };
       lastPub = t.published_at;
+      if (t.number && t.org) ORGS.push({ source, number: t.number, org: t.org });
       if (isOpen(t)) out.push(t);
     }
     if (lastPub && Date.parse(lastPub) < stopAt) break;
@@ -182,5 +185,16 @@ if (process.env.SITE_URL && process.env.INGEST_TOKEN) {
     });
     console.log('отправка', i, res.status, await res.text());
   }
+}
+if (process.env.SITE_URL && process.env.INGEST_TOKEN && ORGS.length) {
+  try {
+    for (let i = 0; i < ORGS.length; i += 3000) {
+      const res = await fetch(process.env.SITE_URL.replace(/\/$/, '') + '/api/results', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.INGEST_TOKEN}` },
+        body: JSON.stringify({ norgs: ORGS.slice(i, i + 3000) }),
+      });
+      console.log('заказчики для итогов', i, res.status, (await res.text()).slice(0, 120));
+    }
+  } catch (e) { console.log('заказчики для итогов: ошибка', String(e.message || e)); }
 }
 if (Object.values(report).some((r) => r.error)) process.exitCode = 1;

@@ -26,8 +26,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
-  const body = (await req.json()) as { rows?: R[]; orgs?: { tender_ext: string; org: string }[] };
-  const rows = (body.rows || []).filter((r) => r.source && r.number && r.lot);
+  const body = (await req.json()) as { rows?: R[]; orgs?: { tender_ext: string; org: string }[]; norgs?: { source: string; number: string; org: string }[] };
+  // Один лот может встретиться дважды (портал листается со сдвигом) — оставляем последний, иначе upsert падает.
+  const uniq = new Map<string, R>();
+  for (const r of body.rows || []) if (r.source && r.number && r.lot) uniq.set(`${r.source}|${r.number}|${r.lot}`, r);
+  const rows = [...uniq.values()];
   if (rows.length) {
     const col = <K extends keyof R>(k: K) => rows.map((r) => (r[k] ?? null) as never);
     await sql.query(
@@ -47,6 +50,16 @@ export async function POST(req: NextRequest) {
       `update results r set org = x.o from unnest($1::text[], $2::text[]) as x(e, o) where r.source = 'goszakupki' and r.tender_ext = x.e`,
       [orgs.map((o) => o.tender_ext), orgs.map((o) => o.org)]);
   }
+  // Заказчики по номеру объявления (сборщик видит их и у закрытых тендеров в общем списке портала).
+  const nmap = new Map<string, { source: string; number: string; org: string }>();
+  for (const o of body.norgs || []) if (o.source && o.number && o.org) nmap.set(`${o.source}|${o.number}`, o);
+  const norgs = [...nmap.values()];
+  if (norgs.length) {
+    await sql.query(
+      `insert into tender_orgs (source, number, org) select * from unnest($1::text[], $2::text[], $3::text[])
+       on conflict (source, number) do update set org = excluded.org`,
+      [norgs.map((o) => o.source), norgs.map((o) => o.number), norgs.map((o) => o.org)]);
+  }
   // Заказчика берём из наших тендеров, если такой тендер мы собирали.
   const filled = await sql.query(
     `with u as (
@@ -56,5 +69,11 @@ export async function POST(req: NextRequest) {
          (r.source in ('gov', 'okmot') and t.source = r.source and t.number = r.number))
        returning 1)
      select count(*)::int as n from u`);
-  return NextResponse.json({ ok: true, saved: rows.length, orgs: orgs.length, filled: filled[0]?.n ?? 0 });
+  const filled2 = await sql.query(
+    `with u as (
+       update results r set org = o.org from tender_orgs o
+       where r.org is null and o.source = r.source and o.number = r.number
+       returning 1)
+     select count(*)::int as n from u`);
+  return NextResponse.json({ ok: true, saved: rows.length, orgs: orgs.length, filled: (filled[0]?.n ?? 0) + (filled2[0]?.n ?? 0) });
 }
