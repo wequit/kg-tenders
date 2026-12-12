@@ -8,6 +8,8 @@ export type CatItem = {
   key: string; supplier: string; city: string | null; lead_days: number | null; category: string | null; name: string;
   code: string | null; brand: string | null; price: number; currency: string; stock: string | null; warranty: string | null;
 };
+import { DEFAULT_COSTS, netAtMarkup, type Costs } from './costs';
+
 export type Settings = {
   rates: Record<string, number>;   // курс USD→сом по поставщику ('*' — по умолчанию)
   kzt: number;                     // курс тенге→сом
@@ -16,9 +18,10 @@ export type Settings = {
   goppDays: number;                // за сколько рабочих дней надо внести ГОПП деньгами
   notify: boolean;
   companies: { name: string; sum: number }[];   // подтверждённый опыт поставок юрлиц за последние годы, сом
+  costs: Costs;                    // доп. расходы и налоги: прибыль в оценках — чистая
 };
 export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
-  companies: [] };
+  companies: [], costs: DEFAULT_COSTS };
 
 export type TFile = { name: string; url: string };
 // tz — текст из прикреплённого файла ТЗ (docx/xlsx), его скачивает сборщик.
@@ -324,12 +327,12 @@ const round = (v: number) => Math.round(v);
 function lotCalc(cost: number, limit: number | null, s: Settings) {
   return s.markups.map((m) => {
     const bid = round(cost * (1 + m));
-    return { markup: m, bid, profit: round(cost * m), over: limit != null && bid > limit };
+    return { markup: m, bid, profit: round(netAtMarkup(cost, m, s.costs || DEFAULT_COSTS)), over: limit != null && bid > limit };
   });
 }
-// Прибыль лота при меньшей наценке (12%), если подача укладывается в лимит.
+// Чистая прибыль лота (после расходов и налогов из настроек) при наценке из настроек, если подача укладывается в лимит.
 const lotProfit = (cost: number | null, limit: number | null, s: Settings) =>
-  cost == null || cost <= 0 ? 0 : limit != null && cost * (1 + s.markups[0]) > limit ? 0 : round(cost * s.markups[0]);
+  cost == null || cost <= 0 ? 0 : limit != null && cost * (1 + s.markups[0]) > limit ? 0 : Math.max(0, round(netAtMarkup(cost, s.markups[0], s.costs || DEFAULT_COSTS)));
 
 // Лот закрыт не целиком: считаем прибыль на закрытых позициях, а недостающие оцениваем по ценам заказчика.
 function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
@@ -346,7 +349,7 @@ function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
   const okPart = got.length > 0 && rest.length > 0 && room != null && bid <= room && (rest_budget == null || rest_budget > 0);
   return {
     covered: got.length, part_cost, part_limit, rest_est, rest_budget,
-    part_profit: okPart ? round(part_cost * s.markups[0]) : 0,
+    part_profit: okPart ? Math.max(0, round(netAtMarkup(part_cost, s.markups[0], s.costs || DEFAULT_COSTS))) : 0,
     rest_items: rest.map((x) => okgzName(x.text.split('. ')[0]) || x.text).map((x) => x.slice(0, 60)).slice(0, 6),
   };
 }

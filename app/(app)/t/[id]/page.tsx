@@ -146,7 +146,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
           {!!d.lots?.length && !guest && (
             <section className="d-section">
               <h2>Сверка с прайсами</h2>
-              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />
+              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} costs={idx!.s.costs} />
                 : <div className="note-box">Ваши прайсы ещё не загружены. Загрузите свои на странице <Link href="/prices">«Прайсы»</Link>.</div>}
             </section>
           )}

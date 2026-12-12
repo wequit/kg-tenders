@@ -7,6 +7,7 @@ import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
 import { FIT } from '@/lib/fit';
 import { Sk } from '@/components/Skeleton';
+import CostsForm from '@/components/CostsForm';
 import dynamic from 'next/dynamic';
 const MapPrice = dynamic(() => import('./MapPrice'), { ssr: false });   // с разбором xlsx — грузится только при новом формате
 import type { Generic, PriceRow } from '@/lib/priceParse';
@@ -192,12 +193,15 @@ export default function Prices() {
             <label>Прибыль от, сом (фильтр и Telegram)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
             <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
           </div>
+          <h3 className="sub-h">Расходы и налоги</h3>
+          <p className="muted small" style={{ margin: 0 }}>Прибыль везде считается чистой: из цены подачи вычитаются закупка, доставка, банк, прочие расходы и налоги. В калькуляторе лота их можно поменять для конкретного тендера.</p>
+          <CostsForm c={s.costs} onChange={(costs) => setS({ ...s, costs })} />
           <label className="check" style={{ fontSize: 14 }}>
             <input type="checkbox" checked={s.notify} onChange={(e) => setS({ ...s, notify: e.target.checked })} />
             Присылать в Telegram новые тендеры с прибылью от {fmtMoney(s.minProfit)} сом (всем подтверждённым участникам)
           </label>
           <p className="muted small" style={{ margin: 0 }}>
-            В списках прибыль оценивается при наценке {Math.round(s.markups[0] * 100)}% и только если такая подача укладывается в сумму лота. На странице тендера наценку считаете сами в калькуляторе лота.
+            В списках чистая прибыль оценивается при наценке {Math.round(s.markups[0] * 100)}% на закупку и только если такая подача укладывается в сумму лота. На странице тендера наценку считаете сами в калькуляторе лота.
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn primary" disabled={busy} onClick={save}>Сохранить и пересчитать</button>

@@ -4,13 +4,18 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { fmtMoney } from '@/lib/fmt';
 import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
+import { breakdown, DEFAULT_COSTS, type Costs } from '@/lib/costs';
+import CostsForm from '@/components/CostsForm';
+import { createContext, useContext } from 'react';
+
+const CostsCtx = createContext<Costs>(DEFAULT_COSTS);
 
 const STATUS: Record<ItemMatch['status'], string> = {
   exact: 'Точное совпадение', spec: 'Подходит по характеристикам', pick: 'Выбрано вручную', possible: 'Возможные совпадения', none: 'Нет в прайсах', absent: 'Отмечено: нет у поставщиков',
 };
 
 // Сверка лотов с прайсами: себестоимость, подача с наценкой, прибыль; выбор совпадения вручную.
-export default function MatchPanel({ id, initial, catalog }: { id: string; initial: TenderResult; catalog: number }) {
+export default function MatchPanel({ id, initial, catalog, costs }: { id: string; initial: TenderResult; catalog: number; costs?: Costs }) {
   const [r, setR] = useState(initial);
   const [busy, setBusy] = useState(false);
   async function pick(lot: number, item: number, key: string | null) {
@@ -22,6 +27,7 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
   if (!catalog) return <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>, и здесь появится расчёт.</div>;
   const f = r.flags;
   return (
+    <CostsCtx.Provider value={{ ...DEFAULT_COSTS, ...(costs || {}) }}>
     <div style={{ opacity: busy ? 0.6 : 1 }}>
       <div className="match-line" style={{ marginBottom: 12 }}>
         {r.profit > 0 && <span className="profit" title="Оценка при наценке из настроек — точнее в калькуляторе лота">Прибыль ≈{fmtMoney(r.profit)} сом</span>}
@@ -36,6 +42,7 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
       {r.lots.map((l) => <Lot key={l.lot} l={l} pick={pick} />)}
       <button className="btn sm" onClick={() => exportCsv(id, r)}>Скачать расчёт в Excel (CSV)</button>
     </div>
+    </CostsCtx.Provider>
   );
 }
 
@@ -109,24 +116,43 @@ function exportCsv(id: string, r: TenderResult) {
   URL.revokeObjectURL(a.href);
 }
 
-// Калькулятор наценки: ввёл % — видишь подачу и прибыль, ввёл цену подачи — видишь %.
+// Калькулятор подачи: наценка ↔ цена подачи, а прибыль — чистая, после расходов и налогов.
+// Расходы берутся из настроек, их можно поменять для этого лота (не сохраняется).
 function Calc({ cost, limit, markup, label }: { cost: number; limit: number | null; markup: number; label?: string }) {
+  const base = useContext(CostsCtx);
+  const [c, setC] = useState<Costs>(base);
+  const [open, setOpen] = useState(false);
   const [pct, setPct] = useState(String(Math.round(markup * 1000) / 10));
   const [bid, setBid] = useState(String(Math.round(cost * (1 + markup))));
   const b = Number(bid.replace(/\s/g, '')) || 0;
-  const profit = b - cost;
+  const x = breakdown(b, cost, c);
   const over = limit != null && b > limit;
   const maxPct = limit != null && cost > 0 ? Math.floor(((limit / cost) - 1) * 1000) / 10 : null;
   const fromPct = (v: string) => { setPct(v); const p = Number(v.replace(',', '.')); if (!isNaN(p)) setBid(String(Math.round(cost * (1 + p / 100)))); };
-  const fromBid = (v: string) => { setBid(v); const x = Number(v.replace(/\s/g, '')); if (x > 0 && cost > 0) setPct(String(Math.round(((x / cost) - 1) * 1000) / 10)); };
+  const fromBid = (v: string) => { setBid(v); const n = Number(v.replace(/\s/g, '')); if (n > 0 && cost > 0) setPct(String(Math.round(((n / cost) - 1) * 1000) / 10)); };
+  const rows: [string, number][] = [['Закупка', cost], ['Доставка', x.delivery], ['Банк и платежи', x.bank], ['Прочие расходы', x.other],
+    ...(c.vat ? [['НДС к уплате', x.vat] as [string, number]] : []), ['Налог с выручки', x.sales], ['Налог на прибыль', x.profit_tax]];
   return (
-    <div className="calc">
-      <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
-      <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
-      <div><span>Прибыль</span><b className={profit > 0 && !over ? 'good' : 'bad'}>{fmtMoney(profit)}</b></div>
-      <div><span>До лимита{label ? ` (${label})` : ''}</span>
-        {limit != null ? <b className={over ? 'bad' : 'good'}>{over ? `выше на ${fmtMoney(b - limit)}` : fmtMoney(limit - b)}</b> : <b>—</b>}
-        {maxPct != null && <small className="muted">максимум {maxPct > 0 ? `${maxPct}%` : 'нет запаса'}</small>}</div>
+    <div className="calc2">
+      <div className="calc">
+        <label>Наценка на закупку, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
+        <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
+        <div><span>Чистая прибыль</span><b className={x.net > 0 && !over ? 'good' : 'bad'}>{fmtMoney(x.net)}</b>
+          <small className="muted">маржа {(x.margin * 100).toFixed(1)}% от подачи</small></div>
+        <div><span>До лимита{label ? ` (${label})` : ''}</span>
+          {limit != null ? <b className={over ? 'bad' : 'good'}>{over ? `выше на ${fmtMoney(b - limit)}` : fmtMoney(limit - b)}</b> : <b>—</b>}
+          {maxPct != null && <small className="muted">наценка максимум {maxPct > 0 ? `${maxPct}%` : 'нет запаса'}</small>}</div>
+        <div><span>В ноль при подаче</span><b>{isFinite(x.breakeven) ? fmtMoney(x.breakeven) : '—'}</b>
+          <small className="muted">{x.cushion > 0 ? `можно снизить ещё на ${(x.cushion * 100).toFixed(1)}%` : 'ниже нуля'}</small></div>
+      </div>
+      <div className="calc-break">
+        {rows.filter(([, v]) => v > 0).map(([n, v]) => <span key={n}>{n} <b>{fmtMoney(v)}</b></span>)}
+        {x.frozen > 0 && <span title="Возвращается после тендера или исполнения договора">Заморожено в обеспечении <b>{fmtMoney(x.frozen)}</b></span>}
+        <span title="Закупка, доставка, прочие расходы и обеспечение">Нужно оборотных <b>{fmtMoney(x.working)}</b></span>
+        <button className="link small" onClick={() => setOpen(!open)}>{open ? 'Скрыть расходы' : 'Расходы и налоги этого лота'}</button>
+      </div>
+      {open && <div className="calc-costs"><CostsForm c={c} onChange={setC} compact />
+        <button className="link small" onClick={() => setC(base)}>Вернуть как в настройках</button></div>}
     </div>
   );
 }
