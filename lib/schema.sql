@@ -238,3 +238,26 @@ on conflict do nothing
 ;
 insert into settings (k, v) select 'migrated_owner', 'true'::jsonb where exists (select 1 from users where role = 'admin' and tg_id > 0)
 on conflict do nothing
+;
+create table if not exists results (
+  source text not null,
+  number text not null,               -- номер объявления на портале
+  lot text not null,                  -- номер лота
+  lot_name text,
+  title text,
+  org text,                           -- заказчик, если портал отдаёт его в списке договоров
+  tender_ext text,                    -- id тендера на портале (goszakupki)
+  winner text,
+  limit_amt numeric,                  -- планируемая сумма лота
+  bid numeric,                        -- цена победителя
+  contract numeric,                   -- цена договора
+  signed date,
+  at timestamptz not null default now(),
+  primary key (source, number, lot)
+)
+;
+create index if not exists results_signed on results (signed)
+;
+create index if not exists results_org on results (org)
+;
+create index if not exists results_number on results (number)
