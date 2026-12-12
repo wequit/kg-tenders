@@ -838,3 +838,4 @@ a.brow:hover .lbl { color: var(--accent); }
   background: linear-gradient(transparent, rgba(0, 0, 0, .55)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bg-photo.preset::after { background: rgba(240, 243, 250, .18); }
 [data-theme='dark'] .bg-photo.preset::after { background: rgba(8, 10, 14, .38); }
+.shell.has-bg .page-head p, .shell.has-bg .pg > .muted { color: var(--text2); }
