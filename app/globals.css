@@ -519,3 +519,23 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .auth .email-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
 .auth-guest { display: grid; gap: 6px; justify-items: center; padding-top: 6px; border-top: 1px dashed var(--line); }
 .auth-foot { text-align: center; display: grid; gap: 4px; justify-items: center; padding-bottom: 6px; }
+
+/* Вход, компактно */
+.auth { grid-template-rows: auto 1fr auto; gap: 8px; padding: 12px 16px; }
+.auth-theme { display: flex; justify-content: flex-end; }
+.auth-card { max-width: 360px; padding: 24px 24px 18px; gap: 12px; }
+.auth-card h1 { font-size: 22px; text-align: center; }
+.auth .email-form { gap: 8px; }
+.auth .email-form input, .auth-btn { height: 42px; }
+.auth .or { margin: 0; }
+.auth-social { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.auth-social .tgbox { display: contents; }
+.auth-social .tgbox p { flex-basis: 100%; margin: 0; text-align: center; }
+.auth-icon { width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; cursor: pointer; border: 1px solid var(--line2);
+  background: var(--panel); transition: .15s; padding: 0; }
+.auth-icon:hover { transform: translateY(-1px); border-color: var(--accent); box-shadow: var(--shadow); }
+.auth-icon.tg { background: #2aabee; border-color: #2aabee; }
+.auth-guest { border-top: 0; padding-top: 0; }
+.auth-guest .link { font-size: 14px; font-weight: 600; color: var(--accent); }
+.auth-foot { padding-bottom: 4px; }
+.auth-foot { display: block; }

@@ -28,9 +28,8 @@ export default function TelegramButton() {
 
   return (
     <div className="tgbox">
-      <button className="auth-btn tg" onClick={start}>
-        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path fill="#2AABEE" d="M5.4 11.7 16.9 7.3c.5-.2 1 .1.8.9l-2 9.3c-.1.6-.5.8-1.1.5l-3-2.2-1.4 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5.1c.2-.2 0-.3-.4-.1l-6.9 4.3-3-.9c-.6-.2-.7-.6.3-1z" /></svg>
-        Войти через Telegram
+      <button className="auth-icon tg" onClick={start} title="Войти через Telegram" aria-label="Войти через Telegram">
+        <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="12" fill="#fff" /><path fill="#2AABEE" d="M5.4 11.7 16.9 7.3c.5-.2 1 .1.8.9l-2 9.3c-.1.6-.5.8-1.1.5l-3-2.2-1.4 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5.1c.2-.2 0-.3-.4-.1l-6.9 4.3-3-.9c-.6-.2-.7-.6.3-1z" /></svg>
       </button>
       {state === 'wait' && (
         <p className="muted small">Откроется бот. Нажмите в нём <b>Start</b> (или «Запустить»), и эта страница сама вас пустит.
