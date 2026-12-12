@@ -15,10 +15,13 @@ type File = { supplier: string; file: string; rows: number; price_date: string |
 type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
 type Run = { tenders: number; catalog: number; notified: number; ms: number };
 
+// Последний ответ держим в памяти вкладки: при возврате в раздел страница показывается сразу, а свежие данные подгружаются следом.
+let lastInfo: Info | null = null;
+
 // Прайсы поставщиков и настройки сверки.
 export default function Prices() {
-  const [info, setInfo] = useState<Info | null>(null);
-  const [s, setS] = useState<Settings | null>(null);
+  const [info, setInfo] = useState<Info | null>(lastInfo);
+  const [s, setS] = useState<Settings | null>(lastInfo?.settings ?? null);
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ file: string; g: Generic }[]>([]);
@@ -33,7 +36,7 @@ export default function Prices() {
 
   const load = () => fetch('/api/prices').then(async (r) => {
     if (r.status === 401) return void (location.href = '/login');
-    const j = (await r.json()) as Info; setInfo(j); setS(j.settings);
+    const j = (await r.json()) as Info; lastInfo = j; setInfo(j); setS(j.settings);
   });
   useEffect(() => { load(); }, []);
   const runText = (r?: Run) => (r ? `Пересчитано тендеров: ${r.tenders}, позиций в каталоге: ${r.catalog}${r.notified ? `, отправлено в Telegram: ${r.notified}` : ''}.` : '');
