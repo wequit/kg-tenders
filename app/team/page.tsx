@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 import { sql } from '@/lib/db';
 import { currentUser } from '@/lib/auth';
+import Shell from '../Shell';
 
 export const dynamic = 'force-dynamic';
 const ROLE: Record<string, string> = { admin: 'Админ', member: 'Участник', pending: 'Ждёт подтверждения' };
@@ -10,8 +11,8 @@ export default async function Team() {
   if (me?.role !== 'admin') redirect('/');
   const users = await sql.query("select tg_id::text, name, username, role, last_login from users order by role = 'pending' desc, name");
   return (
+    <Shell user={me.name} isAdmin>
     <main className="page">
-      <p><a href="/">← к тендерам</a></p>
       <h1>Команда</h1>
       <p className="muted">Коллега входит через Telegram на сайте, после этого появляется здесь. Нажмите «Подтвердить», и он увидит тендеры.</p>
       <table>
@@ -38,5 +39,6 @@ export default async function Team() {
         </tbody>
       </table>
     </main>
+    </Shell>
   );
 }

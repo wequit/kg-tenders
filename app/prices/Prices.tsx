@@ -3,9 +3,10 @@
 import { useEffect, useState } from 'react';
 import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
+import { FIT } from '@/lib/fit';
 
 type File = { supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
-type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null } };
+type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
 type Run = { tenders: number; catalog: number; notified: number; ms: number };
 
 // Прайсы поставщиков и настройки сверки.
@@ -14,6 +15,13 @@ export default function Prices() {
   const [s, setS] = useState<Settings | null>(null);
   const [log, setLog] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [q, setQ] = useState('');
+  const [found, setFound] = useState<{ key: string; supplier: string; name: string; code: string; som: number; stock: string }[] | null>(null);
+  async function search() {
+    if (!q.trim()) return;
+    const r = await fetch(`/api/catalog?q=${encodeURIComponent(q)}`);
+    setFound(r.ok ? await r.json() : []);
+  }
   const say = (m: string) => setLog((l) => [...l, m]);
 
   const load = () => fetch('/api/prices').then(async (r) => {
@@ -63,16 +71,34 @@ export default function Prices() {
   const setRate = (k: string, v: string) => s && setS({ ...s, rates: { ...s.rates, [k]: Number(v) } });
 
   return (
-    <div className="prices-page">
+    <div className="pg">
+      <h1>Прайсы</h1>
+
       <section className="panel">
-        <h1 style={{ margin: 0 }}>Прайсы поставщиков</h1>
-        <p className="muted" style={{ margin: 0 }}>
-          Загрузите файлы как есть: VS Trade (DEALER_PRICE.xlsx), Альянс (price.xls), Al-Style (Прайс лист….xlsx). Поставщик определяется по содержимому.
-          Новый прайс заменяет старый того же поставщика, после загрузки все открытые тендеры пересчитываются.
-        </p>
+        <h2>Что получилось</h2>
+        {info && !info.catalog && <p className="muted" style={{ margin: 0 }}>Прайсы ещё не загружены, поэтому тендеры не с чем сверять. Загрузите файлы ниже.</p>}
+        {info && !!info.catalog && (
+          <>
+            <div className="tabs">
+              {(['fit', 'maybe', 'over', 'partial', 'none', 'empty', 'nodata'] as const).map((k) => (
+                <a key={k} className="tab" href={`/fit?tab=${k}`} title={k === 'nodata' ? 'Подробности по тендеру ещё не собраны' : FIT[k].hint}>
+                  <b>{info.fit[k] || 0}</b><span>{k === 'nodata' ? 'Нет данных' : FIT[k].name}</span>
+                </a>
+              ))}
+            </div>
+            <p className="muted small" style={{ margin: 0 }}>
+              Это открытые тендеры на товары. Нажмите на число, и откроется список с причиной по каждому тендеру.
+              {info.matches.at ? ` Последний пересчёт: ${fmtDateLong(info.matches.at)}.` : ''}
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>Загруженные прайсы</h2>
         <label className="drop">
           <input type="file" multiple accept=".xls,.xlsx" style={{ display: 'none' }} disabled={busy} onChange={(e) => upload(e.target.files)} />
-          {busy ? 'Работаю…' : 'Выбрать файлы прайсов (можно сразу все три)'}
+          {busy ? 'Работаю…' : 'Загрузить прайсы: выберите файлы, можно сразу все три'}
         </label>
         {!!log.length && <div className="note-box">{log.map((l, i) => <div key={i}>{l}</div>)}</div>}
         <table>
@@ -88,10 +114,33 @@ export default function Prices() {
             {info && !info.files.length && <tr><td colSpan={6} className="muted">Прайсы ещё не загружены.</td></tr>}
           </tbody>
         </table>
-        {info && <p className="muted small" style={{ margin: 0 }}>
-          В каталоге {info.catalog} позиций. Сверено тендеров: {info.matches.tenders}, из них с точными совпадениями: {info.matches.with_exact}
-          {info.matches.at ? ` (пересчёт ${fmtDateLong(info.matches.at)})` : ''}.
-        </p>}
+        <div className="explain">
+          <b>Где это хранится и как работает</b>
+          <ol>
+            <li>Файл читается прямо в вашем браузере. На сайт уходят только позиции: название, код, цена, валюта, наличие. Сам файл нигде не хранится.</li>
+            <li>Позиции сохраняются в общей базе сайта, их видит вся команда. Новый файл того же поставщика полностью заменяет старый.</li>
+            <li>Каждый открытый тендер сверяется с прайсами: позиции из ТЗ ищутся по модели или артикулу, а если их нет, то по похожим характеристикам.</li>
+            <li>Сверка запускается после каждой загрузки прайса и после каждого сбора тендеров (5 раз в день). Результат виден в разделе «Подходящие» и в карточке тендера.</li>
+          </ol>
+        </div>
+      </section>
+
+      <section className="panel">
+        <h2>Что есть в прайсах</h2>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input className="inp" placeholder="Модель, артикул или слова: MF3010, монитор 27, CE285A…" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+          <button className="btn" onClick={search}>Найти</button>
+        </div>
+        {found && (
+          <table className="rows">
+            <thead><tr><th>Поставщик</th><th>Товар</th><th>Код</th><th>Наличие</th><th>Цена, сом</th></tr></thead>
+            <tbody>
+              {found.map((x) => <tr key={x.key}><td>{x.supplier}</td><td>{x.name}</td><td className="small">{x.code}</td><td>{x.stock || '—'}</td><td className="nowrap"><b>{fmtMoney(x.som)}</b></td></tr>)}
+              {!found.length && <tr><td colSpan={5} className="muted">Ничего не нашлось.</td></tr>}
+            </tbody>
+          </table>
+        )}
+        {info && <p className="muted small" style={{ margin: 0 }}>Всего в прайсах {info.catalog} позиций.</p>}
       </section>
 
       {s && (

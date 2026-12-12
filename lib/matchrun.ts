@@ -76,25 +76,34 @@ export async function notify(s: Settings, origin?: string) {
     await sql.query(`update matches m set notified_at = now() from tenders t where t.id = m.tender_id and ${cond}`, [s.minProfit]);
     return 0;
   }
+  // У каждого свой порог (страница «Моё»), поэтому берём тендеры от самого низкого порога.
+  const users = await sql.query(
+    `select u.tg_id::text as id, coalesce(p.min_profit::float8, $1) as min from users u left join user_prefs p on p.tg_id = u.tg_id
+     where u.role in ('admin', 'member') and coalesce(p.notify, true)`, [s.minProfit]);
+  const low = Math.min(s.minProfit, ...users.map((u) => u.min));
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.deadline, t.amount::float8 as amount, m.profit::float8 as profit, m.profit_est::float8 as profit_est,
             m.items_total, m.items_exact, m.flags
      from matches m join tenders t on t.id = m.tender_id left join marks k on k.tender_id = t.id
      where ${cond} and coalesce(k.status, 'new') <> 'reject'
-     order by greatest(m.profit, m.profit_est) desc limit 15`, [s.minProfit]);
+     order by greatest(m.profit, m.profit_est) desc limit 30`, [low]);
   if (!rows.length) return 0;
   const site = (origin || process.env.SITE_URL || 'https://taptymm.vercel.app').replace(/\/$/, '');
-  const lines = rows.map((r) => {
+  const line = (r: Record<string, any>) => {
     const f = r.flags || {};
     const warn = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.gopp === 'money' && !f.gopp_urgent && 'ГОПП деньгами', f.sample && 'образец', f.experience && 'опыт']
       .filter(Boolean).join(', ');
     const p = r.profit > 0 ? `прибыль ${fmtMoney(r.profit)} сом` : `прибыль ≈${fmtMoney(r.profit_est)} сом (по похожим, проверить)`;
     return `• ${r.title?.slice(0, 90)}\n  ${r.org?.slice(0, 60)}\n  ${fmtMoney(r.amount)} сом, ${p}, совпало ${r.items_exact}/${r.items_total}\n`
       + `  подача до ${fmtDate(r.deadline)}${warn ? ` · ⚠ ${warn}` : ''}\n  ${site}/t/${encodeURIComponent(r.id)}`;
-  });
-  const text = `Новые тендеры по прайсам (прибыль от ${fmtMoney(s.minProfit)} сом):\n\n${lines.join('\n\n')}`;
-  const users = await sql.query("select tg_id::text as id from users where role in ('admin', 'member')");
-  for (const u of users) await tgSend(u.id, text.slice(0, 4000));
+  };
+  let sent = 0;
+  for (const u of users) {
+    const mine = rows.filter((r) => Math.max(r.profit, r.profit_est) >= u.min).slice(0, 12);
+    if (!mine.length) continue;
+    await tgSend(u.id, `Новые тендеры по прайсам (прибыль от ${fmtMoney(u.min)} сом):\n\n${mine.map(line).join('\n\n')}`.slice(0, 4000));
+    sent++;
+  }
   await sql.query('update matches set notified_at = now() where tender_id = any($1)', [rows.map((r) => r.id)]);
-  return rows.length;
+  return sent ? rows.length : 0;
 }

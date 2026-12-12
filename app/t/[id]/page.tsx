@@ -4,6 +4,7 @@ import { memberUser } from '@/lib/auth';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
 import TeamPanel from './TeamPanel';
+import Shell from '../../Shell';
 import MatchPanel from './MatchPanel';
 import { loadIndex, picksFor } from '@/lib/matchrun';
 import { computeTender, type TDetails } from '@/lib/match';
@@ -40,9 +41,9 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   ];
 
   return (
+    <Shell user={me.name} isAdmin={me.role === 'admin'}>
     <div className="app">
       <header className="topbar">
-        <a href="/" className="logo"><span className="logo-mark">T</span>Taptym</a>
         <a href="/" className="back">← Все тендеры</a>
       </header>
       <div className="detail">
@@ -146,5 +147,6 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
           comments={comments.map((c) => ({ id: c.id, author: c.author, text: c.text, created_at: String(c.created_at) }))} />
       </div>
     </div>
+    </Shell>
   );
 }

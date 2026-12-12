@@ -111,3 +111,9 @@ create table if not exists matches (
   computed_at timestamptz not null default now(),
   notified_at timestamptz
 )
+;
+create table if not exists user_prefs (
+  tg_id bigint primary key,
+  notify boolean not null default true,
+  min_profit numeric                 -- свой порог прибыли для Telegram; пусто — общий
+)

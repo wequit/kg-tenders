@@ -1,0 +1,32 @@
+// Почему тендер подходит или нет — по сохранённой сверке (таблица matches).
+import { fmtMoney } from './fmt';
+
+export type LotSum = { lot: number; name: string; limit: number | null; cost: number | null; cost_est: number | null; total: number; exact: number;
+  possible: number; profit: number; profit_est: number; bids: { markup: number; bid: number; over: boolean }[]; suppliers: string[] };
+export type MatchRow = { profit: number | null; profit_est: number | null; items_total: number | null; items_exact: number | null;
+  items_possible: number | null; summary: LotSum[] | null; flags: { gopp_urgent?: boolean; sample?: boolean; experience?: string | null } | null };
+
+export type FitKind = 'fit' | 'maybe' | 'over' | 'partial' | 'none' | 'empty';
+export const FIT: Record<FitKind, { name: string; hint: string }> = {
+  fit: { name: 'Подходят', hint: 'Все позиции хотя бы одного лота нашлись точно или выбраны вручную, подача +12% укладывается в лимит' },
+  maybe: { name: 'По похожим', hint: 'Лот закрывается похожими позициями из прайсов — откройте и подтвердите совпадения' },
+  over: { name: 'Дороже лимита', hint: 'Товары есть в прайсах, но себестоимость с наценкой выше суммы лота' },
+  partial: { name: 'Частично', hint: 'Есть только часть позиций лота' },
+  none: { name: 'Нет в прайсах', hint: 'Ни одной позиции из ТЗ не нашлось в прайсах' },
+  empty: { name: 'Без товаров', hint: 'На портале не указаны позиции лотов (часто услуги и работы)' },
+};
+
+export function classify(m: MatchRow): { kind: FitKind; reason: string } {
+  const lots = m.summary || [];
+  if ((m.profit || 0) > 0) {
+    const ok = lots.filter((l) => l.profit > 0).length;
+    return { kind: 'fit', reason: `Прибыль ${fmtMoney(m.profit)} сом при +12%, подходят лоты: ${ok} из ${lots.length}` };
+  }
+  if ((m.profit_est || 0) > 0) return { kind: 'maybe', reason: `≈${fmtMoney(m.profit_est)} сом, если подтвердить похожие позиции` };
+  const over = lots.find((l) => (l.cost ?? l.cost_est) != null && l.limit != null && (l.cost ?? l.cost_est)! * 1.12 > l.limit);
+  if (over) return { kind: 'over', reason: `Себестоимость ${fmtMoney(over.cost ?? over.cost_est)} при лимите ${fmtMoney(over.limit)}` };
+  if (!m.items_total) return { kind: 'empty', reason: 'В лотах нет списка товаров' };
+  const found = (m.items_exact || 0) + (m.items_possible || 0);
+  if (found) return { kind: 'partial', reason: `Нашлось ${found} из ${m.items_total} позиций, ни один лот не закрыт целиком` };
+  return { kind: 'none', reason: `Ни одной из ${m.items_total} позиций нет в прайсах` };
+}
