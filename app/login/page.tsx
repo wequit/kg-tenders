@@ -37,6 +37,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
           <span className="muted small">Только просмотр тендеров, без цен поставщиков и отметок.</span>
         </form>
         <p className="muted small" style={{ margin: 0 }}>Новых участников подтверждает админ команды.</p>
+        <p className="muted small legal-links"><a href="/privacy">Политика конфиденциальности</a> · <a href="/terms">Условия использования</a></p>
       </div>
     </main>
   );
