@@ -21,7 +21,7 @@ export async function GET() {
       // Сколько места занимает база (у Neon Free лимит 0,5–1 ГБ на проект).
       const [sz] = await sql.query('select pg_database_size(current_database())::bigint as b');
       const tables = await sql.query(
-        `select relname as t, pg_total_relation_size(c.oid)::bigint as b, n_live_tup::bigint as rows
+        `select s.relname as t, pg_total_relation_size(c.oid)::bigint as b, s.n_live_tup::bigint as rows
          from pg_class c join pg_stat_user_tables s on s.relid = c.oid order by 2 desc`);
       const mb = (b: number) => Math.round((Number(b) / 1048576) * 10) / 10;
       size = { total_mb: mb(sz.b), tables: Object.fromEntries(tables.map((x) => [x.t, { mb: mb(x.b), rows: Number(x.rows) }])) };
