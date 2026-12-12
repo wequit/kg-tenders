@@ -5,7 +5,7 @@ export type LotSum = { lot: number; name: string; limit: number | null; cost: nu
   possible: number; profit: number; profit_est: number; bids: { markup: number; bid: number; over: boolean }[]; suppliers: string[];
   covered?: number; part_cost?: number; part_profit?: number; rest_est?: number | null; rest_budget?: number | null; rest_items?: string[] };
 export type MatchRow = { profit: number | null; profit_est: number | null; profit_part?: number | null; items_total: number | null; items_exact: number | null;
-  items_possible: number | null; summary: LotSum[] | null; flags: { gopp_urgent?: boolean; sample?: boolean; experience?: string | null } | null };
+  items_possible: number | null; summary: LotSum[] | null; flags: { gopp_urgent?: boolean; sample?: boolean; experience?: string | null; exp_ok?: string | null } | null };
 
 export type FitKind = 'fit' | 'maybe' | 'partial' | 'over' | 'few' | 'none' | 'empty';
 export const FIT: Record<FitKind, { name: string; hint: string }> = {
