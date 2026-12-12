@@ -261,3 +261,10 @@ create index if not exists results_signed on results (signed)
 create index if not exists results_org on results (org)
 ;
 create index if not exists results_number on results (number)
+;
+create table if not exists tender_orgs (
+  source text not null,
+  number text not null,
+  org text not null,
+  primary key (source, number)
+)
