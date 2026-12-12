@@ -355,7 +355,8 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     sample: SAMPLE_RE.test(all) || SAMPLE_TZ_RE.test([d.tz, ...(d.lots || []).flatMap((l) => [l.tz, ...(l.items || []).map((i) => i.tz)])].filter(Boolean).join('\n')),
     experience: exp ? `${exp.title}: ${exp.req}`.replace(/\s+/g, ' ').slice(0, 300) : null,
     exp_need: null, exp_ok: null,
-    gopp_today: gopp === 'money' && workdays != null && workdays === s.goppDays,
+    // Последний день для перевода — только в будни (по Бишкеку), в выходные банк не переведёт.
+    gopp_today: gopp === 'money' && workdays != null && workdays === s.goppDays && [1, 2, 3, 4, 5].includes(new Date(Date.now() + 6 * 3600e3).getUTCDay()),
     slow_supplier: lots.some((l) => { const p = periodDays(l.period); return l.lead_days > 3 && p != null && p < l.lead_days + 6; }),
   };
   if (exp) {
