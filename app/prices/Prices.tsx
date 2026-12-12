@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
 import { FIT } from '@/lib/fit';
+import { Sk } from '../Skeleton';
 
 type File = { supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
 type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
@@ -76,6 +77,7 @@ export default function Prices() {
 
       <section className="panel">
         <h2>Что получилось</h2>
+        {!info && <div className="tabs">{Array.from({ length: 7 }, (_, i) => <div key={i} className="tab"><Sk w={40} h={22} /><Sk w={80} h={12} /></div>)}</div>}
         {info && !info.catalog && <p className="muted" style={{ margin: 0 }}>Прайсы ещё не загружены, поэтому тендеры не с чем сверять. Загрузите файлы ниже.</p>}
         {info && !!info.catalog && (
           <>
@@ -111,6 +113,7 @@ export default function Prices() {
                 <td><button className="link" onClick={() => remove(f.supplier)}>Удалить</button></td>
               </tr>
             ))}
+            {!info && [0, 1, 2].map((i) => <tr key={i}><td colSpan={6}><Sk h={16} /></td></tr>)}
             {info && !info.files.length && <tr><td colSpan={6} className="muted">Прайсы ещё не загружены.</td></tr>}
           </tbody>
         </table>

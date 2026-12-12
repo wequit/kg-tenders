@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { SOURCES, STATUSES, REGIONS, OKGZ, PRESETS } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel, norm } from '@/lib/fmt';
+import { SkCards, Sk } from './Skeleton';
 
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
@@ -127,7 +128,7 @@ export default function Board({ user }: { user: string }) {
       </header>
 
       <section className="stats">
-        <div className="stat"><b>{loading ? '…' : data.length.toLocaleString('ru-RU')}</b><span>открытых тендеров</span></div>
+        <div className="stat"><b>{loading ? <Sk w={70} h={26} /> : data.length.toLocaleString('ru-RU')}</b><span>открытых тендеров</span></div>
         <div className="stat"><b>{newToday}</b><span>новых за сутки</span></div>
         <div className="stat"><b>{rows.length}</b><span>по фильтрам · {fmtMoney(total)} сом</span></div>
         <div className="stat clickable" onClick={() => set('mine', !f.mine)}><b>{mineCount}</b><span>{f.mine ? 'показаны мои' : 'взяты мной'}</span></div>
@@ -242,6 +243,7 @@ export default function Board({ user }: { user: string }) {
             </select>
           </div>
 
+          {loading && <SkCards n={9} />}
           <div className="cards">
             {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} />)}
           </div>
