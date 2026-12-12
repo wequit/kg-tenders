@@ -767,3 +767,27 @@ a.brow:hover .lbl { color: var(--accent); }
   .side nav a { padding: 8px 10px; }
   .hdr { position: static; }
 }
+
+/* Светлая тема: стекло заметнее — насыщенные цветные пятна под панелями, белое стекло с бликом */
+:root:not([data-theme='dark']) {
+  --mesh: radial-gradient(640px 520px at 6% 4%, rgba(64, 140, 255, .55), transparent 70%),
+    radial-gradient(560px 480px at 96% 6%, rgba(175, 110, 255, .45), transparent 70%),
+    radial-gradient(620px 520px at 52% 46%, rgba(255, 150, 190, .30), transparent 70%),
+    radial-gradient(700px 560px at 12% 96%, rgba(40, 205, 200, .40), transparent 70%),
+    radial-gradient(640px 520px at 92% 92%, rgba(255, 180, 90, .38), transparent 70%),
+    linear-gradient(160deg, #e9eefb 0%, #f1ecfb 50%, #e8f4f6 100%);
+  --panel: rgba(255, 255, 255, .46); --raise: rgba(255, 255, 255, .72); --side: rgba(255, 255, 255, .40);
+  --card: rgba(255, 255, 255, .62); --glass: rgba(255, 255, 255, .50); --field: rgba(255, 255, 255, .62);
+  --edge: rgba(255, 255, 255, .95);
+  --line: rgba(255, 255, 255, .70); --line2: rgba(30, 40, 80, .12);
+  --soft: rgba(255, 255, 255, .38); --soft2: rgba(40, 55, 100, .08); --neutral-bg: rgba(40, 55, 100, .08);
+  --blur: blur(28px) saturate(200%);
+  --shadow: 0 1px 0 var(--edge) inset, 0 -1px 0 rgba(255, 255, 255, .35) inset, 0 1px 2px rgba(30, 40, 90, .05), 0 10px 34px rgba(40, 50, 110, .12);
+  --shadow-h: 0 1px 0 var(--edge) inset, 0 2px 6px rgba(30, 40, 90, .08), 0 18px 46px rgba(40, 50, 110, .18);
+}
+:root:not([data-theme='dark']) .rows td, :root:not([data-theme='dark']) .card-bottom, :root:not([data-theme='dark']) .group,
+:root:not([data-theme='dark']) .chart-head, :root:not([data-theme='dark']) .items td, :root:not([data-theme='dark']) .mt-items td { border-color: rgba(30, 40, 80, .08); }
+:root:not([data-theme='dark']) .btrack { background: rgba(40, 55, 100, .09); }
+:root:not([data-theme='dark']) .vcols { background: repeating-linear-gradient(to top, rgba(30, 40, 80, .08) 0 1px, transparent 1px 25%); }
+:root:not([data-theme='dark']) .card { -webkit-backdrop-filter: blur(14px) saturate(180%); backdrop-filter: blur(14px) saturate(180%); }
+:root:not([data-theme='dark']) .or::before, :root:not([data-theme='dark']) .or::after { background: rgba(30, 40, 80, .12); }
