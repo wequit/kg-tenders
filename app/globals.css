@@ -872,3 +872,8 @@ a.brow:hover .lbl { color: var(--accent); }
 .hist-lot[open] summary::before { content: '▾'; }
 .hist-sum { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; margin: 0 0 10px; }
 .hist-sum b { font-variant-numeric: tabular-nums; }
+
+/* Калькулятор: поля не наезжают друг на друга */
+.calc { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 14px; }
+.calc > *, .calc label { min-width: 0; }
+.calc input { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; }
