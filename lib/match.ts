@@ -1,5 +1,7 @@
 // Сверка позиций лотов с каталогом прайсов: точные совпадения по модели/артикулу,
 // возможные совпадения по словам, себестоимость, подача с наценкой, прибыль, флаги риска.
+import { extractParams, compare, type Params } from './specs';
+
 // Чистая логика без базы: её используют пересчёт всех тендеров, страница тендера и JSON для Claude.
 
 export type CatItem = {
@@ -66,7 +68,7 @@ const headStem = (name: string) => {
 };
 
 // ---------- индекс каталога ----------
-type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; wsum: number };
+type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; wsum: number; params: Params };
 export type Index = { items: Entry[]; byKey: Map<string, Entry>; byModel: Map<string, Entry[]>; byHead: Map<string, Entry[]>; idf: (w: string) => number; s: Settings };
 
 export function buildIndex(cat: CatItem[], s: Settings): Index {
@@ -75,7 +77,7 @@ export function buildIndex(cat: CatItem[], s: Settings): Index {
     const { words, models } = tokenize(`${c.name} ${c.code || ''}`);
     if (c.code) { const m = c.code.toLowerCase().replace(/[-./+\s]/g, ''); if (isModel(m)) models.add(m); }
     for (const w of words) df.set(w, (df.get(w) || 0) + 1);
-    return { ...c, som: priceSom(c, s), words, models, head: headStem(c.name), wsum: 0 };
+    return { ...c, som: priceSom(c, s), words, models, head: headStem(c.name), wsum: 0, params: extractParams(c.name) };
   });
   const N = items.length || 1;
   const idf = (w: string) => Math.log(1 + N / (df.get(w) || 1));
@@ -95,24 +97,37 @@ export function buildIndex(cat: CatItem[], s: Settings): Index {
 export type Cand = { key: string; supplier: string; name: string; code: string | null; som: number; lead_days: number | null; score: number; why: string };
 export type ItemMatch = {
   text: string; qty: number; unit: string | null; limit: number | null;
-  status: 'pick' | 'exact' | 'possible' | 'none' | 'absent';   // absent — вручную отмечено «нет у поставщиков»
+  status: 'pick' | 'exact' | 'spec' | 'possible' | 'none' | 'absent';   // spec — все характеристики ТЗ выполнены, absent — «нет у поставщиков»
+  need: string[];   // характеристики, которые удалось прочитать из ТЗ
   chosen: Cand | null; cands: Cand[];
 };
 const toCand = (e: Entry, score: number, why: string): Cand =>
   ({ key: e.key, supplier: e.supplier, name: e.name, code: e.code, som: e.som, lead_days: e.lead_days, score: Math.round(score * 100) / 100, why });
 
+// Название по ОКГЗ без кода: «30213100-6 : Портативные компьютеры» → «Портативные компьютеры».
+const okgzName = (s: string | null | undefined) => (s || '').replace(/^[\d.\s\-–]+:\s*/, '').replace(/^[\d.\s]+$/, '');
+// Разделы ОКГЗ, где вообще бывают товары из наших прайсов: техника, электрика, связь, безопасность, приборы, бытовая техника, ПО.
+const OUR_OKGZ = new Set(['30', '31', '32', '35', '38', '39', '42', '48']);
+export const okgzOurs = (s: string | null | undefined) => { const m = (s || '').match(/^\s*(\d{2})\d{6}/); return !m || OUR_OKGZ.has(m[1]); };
+
 export function itemText(it: TItem) {
-  const okgz = (it.okgz || '').replace(/^[\d.\s]+[:\-–]?\s*/, '');
+  const okgz = okgzName(it.okgz);
   return `${okgz}. ${it.spec || ''}`.trim();
 }
 
 export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single: boolean, pick?: string, lotName?: string): ItemMatch {
   const text = itemText(it);
+  if (!okgzOurs(it.okgz) && !pick) {
+    const qty0 = it.qty && it.qty > 0 ? it.qty : 1;
+    return { text: text.slice(0, 400), qty: qty0, unit: it.unit || null, limit: it.price || null, cands: [], need: [], status: 'none', chosen: null };
+  }
   // Тип товара: первое значимое слово из ТЗ, из названия по ОКГЗ и из названия лота.
-  const heads = new Set([headStem(it.spec || ''), headStem((it.okgz || '').replace(/^[\d.\s]+[:\-–]?\s*/, '')), single ? headStem(lotName || '') : null].filter(Boolean) as string[]);
+  const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null].filter(Boolean) as string[]);
   const qty = it.qty && it.qty > 0 ? it.qty : 1;
   const limit = it.price && it.price > 0 ? it.price : single && lotLimit ? lotLimit / qty : null;
   const { words, models } = tokenize(text);
+  const need = extractParams(text);
+  const needList = Object.keys(need).length;
   const okPrice = (som: number, hi: number) => !limit || (som >= limit * 0.1 && som <= limit * hi);
 
   // Точные: в тексте ТЗ есть код модели/артикул из прайса.
@@ -135,19 +150,27 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   // Возможные: тот же тип товара (первое слово названия есть в ТЗ) и похожие характеристики.
   const pool = new Set<Entry>();
   for (const h of heads) for (const e of idx.byHead.get(h) || []) pool.add(e);
-  const poss = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05))
-    .map((e) => ({ e, w: wscore(e) })).filter((x) => x.w >= 0.2)
-    .sort((a, b) => b.w - a.w || a.e.som - b.e.som).slice(0, 5)
-    .map((x) => toCand(x.e, x.w, `похоже на ${Math.round(x.w * 100)}%`));
+  // Если в ТЗ есть характеристики — берём только позиции, которые им не уступают, и сначала самые дешёвые из полностью подходящих.
+  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05))
+    .map((e) => ({ e, w: wscore(e), c: compare(need, e.params) }))
+    .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)));
+  const full = (x: (typeof scored)[number]) => needList >= 1 && x.c.ok.length === needList;
+  const poss = scored
+    .sort((a, b) => Number(full(b)) - Number(full(a)) || b.c.ok.length - a.c.ok.length || (full(a) ? a.e.som - b.e.som : b.w - a.w || a.e.som - b.e.som))
+    .slice(0, 5)
+    .map((x) => toCand(x.e, x.w + x.c.ok.length, full(x) ? `${needList >= 2 ? 'все характеристики' : 'подходит'}: ${x.c.ok.join(', ')}`
+      : x.c.ok.length ? `совпало ${x.c.ok.length} из ${needList}: ${x.c.ok.join(', ')}` : `похоже на ${Math.round(x.w * 100)}%`));
+  const specOk = needList >= 2 && poss.length > 0 && poss[0].why.startsWith('все характеристики');
 
   const cands = [...ex, ...poss];
-  const base = { text: text.slice(0, 400), qty, unit: it.unit || null, limit, cands };
+  const base = { text: text.slice(0, 400), qty, unit: it.unit || null, limit, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`) };
   if (pick === 'none') return { ...base, status: 'absent', chosen: null };
   if (pick) {
     const e = idx.byKey.get(pick);
     if (e) return { ...base, status: 'pick', chosen: cands.find((c) => c.key === pick) || toCand(e, 1, 'выбрано вручную') };
   }
   if (ex.length) return { ...base, status: 'exact', chosen: ex[0] };
+  if (specOk) return { ...base, status: 'spec', chosen: poss[0] };
   if (poss.length) return { ...base, status: 'possible', chosen: null };
   return { ...base, status: 'none', chosen: null };
 }
@@ -216,7 +239,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     const used = items.map((x) => x.chosen || x.cands[0]).filter(Boolean) as Cand[];
     return {
       lot: li, number: l.number || null, name: l.name || '', limit: l.amount ?? null, period: l.period || null, items,
-      total: items.length, exact: items.filter((x) => x.status === 'exact' || x.status === 'pick').length,
+      total: items.length, exact: items.filter((x) => x.status === 'exact' || x.status === 'spec' || x.status === 'pick').length,
       possible: need.filter((x) => x.status === 'possible').length,
       cost, cost_est, bids: lotCalc(cost ?? cost_est ?? 0, l.amount ?? null, s),
       profit: lotProfit(cost, l.amount ?? null, s), profit_est: lotProfit(cost_est, l.amount ?? null, s),
@@ -243,7 +266,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     profit: lots.reduce((a, l) => a + l.profit, 0),
     profit_est: lots.reduce((a, l) => a + Math.max(l.profit, l.profit_est), 0),
     items_total: items.length,
-    items_exact: items.filter((x) => x.status === 'exact' || x.status === 'pick').length,
+    items_exact: items.filter((x) => x.status === 'exact' || x.status === 'spec' || x.status === 'pick').length,
     items_possible: items.filter((x) => x.status === 'possible').length,
   };
 }
