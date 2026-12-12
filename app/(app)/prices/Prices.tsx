@@ -8,6 +8,7 @@ import type { Settings } from '@/lib/match';
 import { FIT } from '@/lib/fit';
 import { Sk } from '@/components/Skeleton';
 import CostsForm from '@/components/CostsForm';
+import NumInput from '@/components/NumInput';
 import { clean } from '@/lib/costs';
 import dynamic from 'next/dynamic';
 const MapPrice = dynamic(() => import('./MapPrice'), { ssr: false });   // с разбором xlsx — грузится только при новом формате
@@ -185,11 +186,11 @@ export default function Prices() {
         <section className="panel">
           <h2 style={{ margin: 0 }}>Настройки расчёта</h2>
           <div className="form-grid">
-            <label>Курс USD → сом<input type="number" step="0.01" value={rate('*')} onChange={(e) => setRate('*', e.target.value)} /></label>
-            <label>Курс тенге → сом<input type="number" step="0.001" value={s.kzt} onChange={(e) => setS({ ...s, kzt: Number(e.target.value) })} /></label>
-            <label>Наценка для оценки прибыли в списках, %<input type="number" value={Math.round(s.markups[0] * 100)} onChange={(e) => setS({ ...s, markups: [Number(e.target.value) / 100, s.markups[1]] })} /></label>
-            <label>Прибыль от, сом (для «Подходящих»)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
-            <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
+            <label>Курс USD → сом<NumInput step="0.01" value={Number(rate('*'))} onChange={(n) => setRate('*', String(n))} /></label>
+            <label>Курс тенге → сом<NumInput step="0.001" value={s.kzt} onChange={(n) => setS({ ...s, kzt: n })} /></label>
+            <label>Наценка для оценки прибыли в списках, %<NumInput value={Math.round(s.markups[0] * 100)} onChange={(n) => setS({ ...s, markups: [n / 100, s.markups[1]] })} /></label>
+            <label>Прибыль от, сом (для «Подходящих»)<NumInput value={s.minProfit} onChange={(n) => setS({ ...s, minProfit: n })} /></label>
+            <label>ГОПП деньгами: рабочих дней до подачи<NumInput value={s.goppDays} onChange={(n) => setS({ ...s, goppDays: n })} /></label>
           </div>
           <h3 className="sub-h">Доп. расходы и налог</h3>
           <p className="muted small" style={{ margin: 0 }}>Прибыль = цена подачи − закупка − доп. расходы − налог. В калькуляторе лота их можно поменять для конкретного тендера.</p>
