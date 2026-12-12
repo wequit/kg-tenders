@@ -6,6 +6,7 @@ import { fmtMoney } from '@/lib/fmt';
 import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
 import { breakdown, clean, type Costs } from '@/lib/costs';
 import type { LotHint } from '@/lib/history';
+import NumInput from '@/components/NumInput';
 import { createContext, useContext } from 'react';
 
 const CostsCtx = createContext<Costs>(clean());
@@ -128,15 +129,14 @@ function Calc({ cost, limit, markup, label, hint }: { cost: number; limit: numbe
   const over = limit != null && b > limit;
   const fromPct = (v: string) => { setPct(v); const p = Number(v.replace(',', '.')); if (!isNaN(p)) setBid(String(Math.round(cost * (1 + p / 100)))); };
   const fromBid = (v: string) => { setBid(v); const n = Number(v.replace(/\s/g, '')); if (n > 0 && cost > 0) setPct(String(Math.round(((n / cost) - 1) * 1000) / 10)); };
-  const set = (k: keyof Costs) => (e: React.ChangeEvent<HTMLInputElement>) => setC({ ...c, [k]: Number(e.target.value) || 0 });
   return (
     <div className="calc2">
       <div className="calc">
         <div><span>Закупка</span><b>{fmtMoney(cost)}</b></div>
         <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
         <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
-        <label>Доп. расходы, сом<input type="number" step="100" min={0} value={c.extra_fix} onChange={set('extra_fix')} /></label>
-        <label>Налог, %<input type="number" step="0.5" min={0} value={c.tax_pct} onChange={set('tax_pct')} /></label>
+        <label>Доп. расходы, сом<NumInput step="100" min={0} value={c.extra_fix} onChange={(n) => setC({ ...c, extra_fix: n })} /></label>
+        <label>Налог, %<NumInput step="0.5" min={0} value={c.tax_pct} onChange={(n) => setC({ ...c, tax_pct: n })} /></label>
         <div><span>Чистая прибыль</span><b className={x.net > 0 && !over ? 'good' : 'bad'}>{fmtMoney(x.net)}</b>
           {limit != null && <small className={over ? 'bad' : 'muted'}>{over ? `выше лимита${label ? ` (${label})` : ''} на ${fmtMoney(b - limit)}` : `до лимита ${fmtMoney(limit - b)}`}</small>}</div>
       </div>
