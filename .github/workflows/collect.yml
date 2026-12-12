@@ -32,3 +32,10 @@ jobs:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+      - name: Сверка с прайсами и уведомления в Telegram
+        if: always()
+        run: |
+          curl -sS -m 120 -X POST "$SITE_URL/api/match" -H "Authorization: Bearer $INGEST_TOKEN" -w '\nHTTP %{http_code}\n'
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
