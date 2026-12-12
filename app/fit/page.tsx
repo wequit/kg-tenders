@@ -42,7 +42,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                 {shown.map((t) => {
                   const d = daysLeft(t.deadline);
                   const f = t.flags || {};
-                  const risks = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.sample && 'образец', f.experience && 'опыт'].filter(Boolean).join(', ');
+                  const risks = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.sample && 'образец', f.experience && (f.exp_ok ? `опыт ок (${f.exp_ok})` : 'опыт')].filter(Boolean).join(', ');
                   return (
                     <tr key={t.id}>
                       <td><a className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</a><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>

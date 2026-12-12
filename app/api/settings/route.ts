@@ -17,6 +17,8 @@ export async function POST(req: NextRequest) {
   s.goppDays = num(body.goppDays, 0, 30) ?? s.goppDays;
   if (Array.isArray(body.markups)) { const a = num(body.markups[0], 0, 2), b = num(body.markups[1], 0, 2); if (a != null && b != null) s.markups = [a, b]; }
   if (typeof body.notify === 'boolean') s.notify = body.notify;
+  if (Array.isArray(body.companies)) s.companies = body.companies.slice(0, 10)
+    .map((c) => ({ name: String(c?.name || '').slice(0, 60).trim(), sum: num(c?.sum, 0, 1e11) ?? 0 })).filter((c) => c.name);
   await saveSettings(s);
   return NextResponse.json({ ok: true, settings: s, run: await recompute({ origin: req.nextUrl.origin }) });
 }

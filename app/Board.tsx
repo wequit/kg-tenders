@@ -8,10 +8,11 @@ import { SkCards, Sk } from './Skeleton';
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
   category: string | null; region: string | null; amount: number | null; published_at: string | null; deadline: string | null;
-  url: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names: string | null;
-  status: string; assignee: string | null; note: string | null; updated_by: string | null; updated_at: string | null; comments: number;
+  url?: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names: string | null;
+  status: string; assignee: string | null; note?: string | null; updated_by: string | null; updated_at?: string | null; comments: number;
   profit: number | null; profit_est: number | null; profit_part?: number | null; cost: number | null; items_total: number | null; items_exact: number | null; items_possible: number | null;
-  flags: { gopp: string | null; gopp_urgent: boolean; workdays: number | null; sample: boolean; experience: string | null; slow_supplier: boolean } | null;
+  flags: { gopp: string | null; gopp_urgent: boolean; workdays: number | null; sample: boolean; experience: string | null; slow_supplier: boolean;
+    exp_need?: number | null; exp_ok?: string | null; gopp_today?: boolean } | null;
 };
 
 type Filters = {
@@ -43,10 +44,16 @@ export default function Board({ user }: { user: string }) {
 
   useEffect(() => {
     try { const s = localStorage.getItem('taptym.filters'); if (s) setF({ ...DEFAULT, ...JSON.parse(s) }); } catch { /* */ }
+    // Сначала показываем прошлый список из кеша браузера (мгновенно), потом тихо подменяем свежим.
+    const apply = (j: { tenders: Tender[]; sources?: Record<string, { at: string; open?: number; error?: string }>; minProfit?: number }) => {
+      setData(j.tenders); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
+    };
+    try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
     fetch('/api/tenders').then(async (r) => {
       if (r.status === 401) return void (location.href = '/login');
-      const j = await r.json();
-      setData(j.tenders); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
+      const txt = await r.text();
+      apply(JSON.parse(txt));
+      try { sessionStorage.setItem('taptym.list', txt); } catch { /* кеш не влез — не страшно */ }
     });
   }, []);
   useEffect(() => { localStorage.setItem('taptym.filters', JSON.stringify(f)); }, [f]);
@@ -90,7 +97,7 @@ export default function Board({ user }: { user: string }) {
       if (f.onlyMatched && !(t.items_exact || (f.useEst && t.items_possible))) return false;
       if (f.hideGoppUrgent && t.flags?.gopp_urgent) return false;
       if (f.hideSample && t.flags?.sample) return false;
-      if (f.hideExp && t.flags?.experience) return false;
+      if (f.hideExp && t.flags?.experience && !t.flags.exp_ok) return false;
       if (words.length) {
         const hay = norm(`${t.title} ${t.lot_names ?? ''} ${t.items ?? ''} ${t.category ?? ''} ${t.org} ${t.number}`);
         if (!words.some((w) => hay.includes(w))) return false;
@@ -177,7 +184,7 @@ export default function Board({ user }: { user: string }) {
             <Check on={f.useEst} onChange={() => set('useEst', !f.useEst)} label="Учитывать похожие и частичные" />
             <Check on={f.hideGoppUrgent} onChange={() => set('hideGoppUrgent', !f.hideGoppUrgent)} label="Скрыть ГОПП деньгами < 2 раб. дней" />
             <Check on={f.hideSample} onChange={() => set('hideSample', !f.hideSample)} label="Скрыть, где нужен образец" />
-            <Check on={f.hideExp} onChange={() => set('hideExp', !f.hideExp)} label="Скрыть, где требуют опыт" />
+            <Check on={f.hideExp} onChange={() => set('hideExp', !f.hideExp)} label="Скрыть, где нашего опыта не хватает" />
           </Group>
 
           <Group title="Сумма, сом">
@@ -330,9 +337,9 @@ function MatchLine({ t }: { t: Tender }) {
   const fl = t.flags;
   const p = t.profit || 0, pe = t.profit_est || 0, pp = t.profit_part || 0;
   const flags = fl ? [
-    fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
+    fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp_today ? ['hot', 'ГОПП: перевести сегодня'] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
     fl.sample ? ['warm', 'Образец'] : null,
-    fl.experience ? ['warm', 'Опыт'] : null,
+    fl.experience ? (fl.exp_ok ? ['ok', `Опыт ок: ${fl.exp_ok}`] : fl.exp_need ? ['hot', `Опыт ${fmtMoney(fl.exp_need)}: не хватает`] : ['warm', 'Опыт']) : null,
     fl.slow_supplier ? ['warm', 'Срок поставки короткий'] : null,
   ].filter(Boolean) as [string, string][] : [];
   if (!t.items_total && !flags.length) return null;
@@ -344,7 +351,7 @@ function MatchLine({ t }: { t: Tender }) {
         : pp > 0 ? <span className="profit est" title="Лот закрыт частично: прибыль на позициях из прайсов, остальное докупить на стороне">Частично ≈{fmtMoney(pp)}</span> : null)}
       {!!t.items_total && (t.items_exact || t.items_possible)
         ? <span className="mcount" title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</span> : null}
-      {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n === 'Опыт' ? fl?.experience || '' : ''}>{n}</span>)}
+      {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n.startsWith('Опыт') ? fl?.experience || '' : ''}>{n}</span>)}
     </div>
   );
 }

@@ -119,3 +119,12 @@ create table if not exists user_prefs (
   notify boolean not null default true,
   min_profit numeric                 -- свой порог прибыли для Telegram, пусто = общий
 )
+;
+alter table tenders add column if not exists brief jsonb
+;
+update tenders t set brief = jsonb_build_object(
+  'lots', coalesce(jsonb_array_length(t.details->'lots'), 0),
+  'items', left((select string_agg(distinct coalesce(nullif(left(i->>'spec', 80), ''), split_part(i->>'okgz', ' : ', 2)), ' · ')
+     from jsonb_array_elements(coalesce(t.details->'lots', '[]')) l, jsonb_array_elements(coalesce(l->'items', '[]')) i), 400),
+  'lot_names', left((select string_agg(l->>'name', ' · ') from jsonb_array_elements(coalesce(t.details->'lots', '[]')) l), 300))
+where t.details is not null and t.brief is null

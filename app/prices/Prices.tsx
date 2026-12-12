@@ -157,6 +157,12 @@ export default function Prices() {
             <label>Прибыль от, сом (фильтр и Telegram)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
             <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
           </div>
+          <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
+            Опыт юрлиц по аналогичным поставкам (строка: «название = сумма в сомах»). По нему сайт проверяет требование «опыт не менее …»
+            <textarea rows={3} defaultValue={(s.companies || []).map((c) => `${c.name} = ${c.sum}`).join('\n')}
+              onBlur={(e) => setS({ ...s, companies: e.target.value.split('\n').map((x) => x.split('=')).filter((x) => x.length === 2 && x[0].trim())
+                .map(([n, v]) => ({ name: n.trim(), sum: Number(v.replace(/[^\d]/g, '')) || 0 })) })} />
+          </label>
           <label className="check" style={{ fontSize: 14 }}>
             <input type="checkbox" checked={s.notify} onChange={(e) => setS({ ...s, notify: e.target.checked })} />
             Присылать в Telegram новые тендеры с прибылью от {fmtMoney(s.minProfit)} сом (всем подтверждённым участникам)

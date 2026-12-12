@@ -15,8 +15,10 @@ export type Settings = {
   minProfit: number;               // порог прибыли для фильтра и Telegram
   goppDays: number;                // за сколько рабочих дней надо внести ГОПП деньгами
   notify: boolean;
+  companies: { name: string; sum: number }[];   // подтверждённый опыт поставок юрлиц за последние годы, сом
 };
-export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true };
+export const DEFAULT_SETTINGS: Settings = { rates: { '*': 87.5, 'Альянс': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
+  companies: [{ name: 'Син ПРО', sum: 3412474 }, { name: 'Мун Компани', sum: 3000000 }] };
 
 export type TFile = { name: string; url: string };
 // tz — текст из прикреплённого файла ТЗ (docx/xlsx), его скачивает сборщик.
@@ -239,6 +241,9 @@ export type LotResult = {
 export type Flags = {
   gopp: 'money' | 'declaration' | 'none' | null; gopp_text: string | null; gopp_urgent: boolean; workdays: number | null;
   sample: boolean; experience: string | null; slow_supplier: boolean;
+  exp_need: number | null;      // сумма опыта, которую удалось прочитать из требования
+  exp_ok: string | null;        // юрлицо, у которого опыта хватает
+  gopp_today: boolean;          // ГОПП деньгами и сегодня последний день, чтобы успеть перевести
 };
 export type TenderResult = {
   lots: LotResult[]; flags: Flags; cost: number; profit: number; profit_est: number; profit_part: number;
@@ -274,6 +279,22 @@ function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
     part_profit: okPart ? round(part_cost * s.markups[0]) : 0,
     rest_items: rest.map((x) => okgzName(x.text.split('. ')[0]) || x.text).map((x) => x.slice(0, 60)).slice(0, 6),
   };
+}
+
+// Сумма опыта из требования: «не менее 1,5 млн сом», «1 740 000 сом», «100% от суммы лота/контракта».
+export function expNeed(text: string, total: number): number | null {
+  const t = text.toLowerCase().replace(/ё/g, 'е').replace(/\u00a0/g, ' ');
+  const vals: number[] = [];
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*(млн|миллион)/g)) vals.push(parseFloat(m[1].replace(',', '.')) * 1e6);
+  for (const m of t.matchAll(/(\d+(?:[.,]\d+)?)\s*(тыс)/g)) vals.push(parseFloat(m[1].replace(',', '.')) * 1e3);
+  for (const m of t.matchAll(/(?<![\d.,])(\d{1,3}(?:[ .]\d{3})+|\d{5,})(?:[.,]\d{1,2})?(?!\s*(млн|миллион|тыс|%|год|г\.))/g)) {
+    const v = Number(m[1].replace(/[ .]/g, ''));
+    if (v >= 50000 && v < 1e10 && !(v >= 1990 && v <= 2100)) vals.push(v);
+  }
+  if (vals.length) return Math.round(Math.max(...vals));
+  const p = t.match(/(\d{1,3})\s*%[^.]{0,40}(сумм|стоимост|цен|лот|контракт|договор)/);
+  if (p && total > 0) return Math.round((+p[1] / 100) * total);
+  return null;
 }
 
 // Рабочие дни (пн–пт) от сегодня до дня подачи, не считая его, по времени Бишкека.
@@ -333,8 +354,14 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     gopp_urgent: gopp === 'money' && workdays != null && workdays < s.goppDays,
     sample: SAMPLE_RE.test(all) || SAMPLE_TZ_RE.test([d.tz, ...(d.lots || []).flatMap((l) => [l.tz, ...(l.items || []).map((i) => i.tz)])].filter(Boolean).join('\n')),
     experience: exp ? `${exp.title}: ${exp.req}`.replace(/\s+/g, ' ').slice(0, 300) : null,
+    exp_need: null, exp_ok: null,
+    gopp_today: gopp === 'money' && workdays != null && workdays === s.goppDays,
     slow_supplier: lots.some((l) => { const p = periodDays(l.period); return l.lead_days > 3 && p != null && p < l.lead_days + 6; }),
   };
+  if (exp) {
+    flags.exp_need = expNeed(`${exp.title} ${exp.req}`, lots.reduce((a, l) => a + (l.limit || 0), 0));
+    if (flags.exp_need != null) flags.exp_ok = (s.companies || []).filter((c) => c.sum >= flags.exp_need!).sort((a, b) => a.sum - b.sum)[0]?.name ?? null;
+  }
   const items = lots.flatMap((l) => l.items);
   return {
     lots, flags,

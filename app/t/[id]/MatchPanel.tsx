@@ -27,13 +27,17 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
         {r.profit <= 0 && r.profit_est > 0 && <span className="profit est">Прибыль ≈{fmtMoney(r.profit_est)} сом по похожим</span>}
         {r.profit <= 0 && r.profit_est <= 0 && r.profit_part > 0 && <span className="profit est" title="Часть позиций из прайсов, остальное докупить на стороне">Частично: прибыль ≈{fmtMoney(r.profit_part)} сом по закрытой части</span>}
         <span className="mcount">Точно {r.items_exact} из {r.items_total}{r.items_possible ? `, похожих ${r.items_possible}` : ''}</span>
-        {f.gopp === 'money' && <span className={`flag ${f.gopp_urgent ? 'hot' : 'warm'}`}>ГОПП деньгами{f.workdays != null ? ` · до подачи ${f.workdays} раб. дн.` : ''}</span>}
+        {f.gopp === 'money' && <span className={`flag ${f.gopp_urgent || f.gopp_today ? 'hot' : 'warm'}`}>ГОПП деньгами{f.gopp_today ? ' · перевести сегодня до 18:00' : f.workdays != null ? ` · до подачи ${f.workdays} раб. дн.` : ''}</span>}
         {f.gopp === 'declaration' && <span className="flag ok">ГОПП декларацией</span>}
         {f.sample && <span className="flag warm">Упоминается образец</span>}
         {f.slow_supplier && <span className="flag warm">Срок поставки короче, чем везёт поставщик</span>}
       </div>
-      {f.experience && <div className="note-box" style={{ marginBottom: 12 }}><b>Опыт:</b> {f.experience}</div>}
+      {f.experience && <div className="note-box" style={{ marginBottom: 12 }}><b>Опыт:</b> {f.experience}
+        {f.exp_need != null && <div style={{ marginTop: 4 }}><b className={f.exp_ok ? 'good' : 'bad'}>
+          {f.exp_ok ? `Нужно ≈${fmtMoney(f.exp_need)} сом — хватает у ${f.exp_ok}` : `Нужно ≈${fmtMoney(f.exp_need)} сом — ни у одного юрлица столько нет`}</b>
+          <span className="muted small"> (сумма прочитана из требования автоматически, юрлица задаются на странице «Прайсы»)</span></div>}</div>}
       {r.lots.map((l) => <Lot key={l.lot} l={l} pick={pick} />)}
+      <button className="btn sm" onClick={() => exportCsv(id, r)}>Скачать расчёт в Excel (CSV)</button>
     </div>
   );
 }
@@ -86,6 +90,24 @@ function Part({ l }: { l: LotResult }) {
       {!!l.rest_items.length && <p className="small muted" style={{ margin: '6px 0 0' }}>Нет в прайсах — докупить: {l.rest_items.join('; ')}{l.total - l.covered > l.rest_items.length ? '…' : ''}</p>}
     </div>
   );
+}
+
+// Расчёт по позициям для Excel: CSV с «;» и BOM, чтобы Excel сразу открыл кириллицу по колонкам.
+function exportCsv(id: string, r: TenderResult) {
+  const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [['Лот', 'Товар из ТЗ', 'Кол-во', 'Ед.', 'Лимит/ед.', 'Статус', 'Поставщик', 'Позиция из прайса', 'Цена/ед.', 'Сумма']];
+  for (const l of r.lots) for (const it of l.items) {
+    const c = it.chosen || it.cands[0];
+    rows.push([l.number || `Лот ${l.lot + 1}`, it.text.slice(0, 300), String(it.qty), it.unit || '', it.limit != null ? String(Math.round(it.limit)) : '',
+      it.chosen ? STATUS[it.status] : it.status === 'possible' ? 'похожее, проверить' : 'докупить на стороне',
+      c?.supplier || '', c?.name || '', c ? String(c.som) : '', c ? String(Math.round(c.som * it.qty)) : '']);
+  }
+  const csv = '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.download = `расчёт-${id.replace(/[^\w-]+/g, '_')}.csv`;
+  a.click();
+  URL.revokeObjectURL(a.href);
 }
 
 // Калькулятор наценки: ввёл % — видишь подачу и прибыль, ввёл цену подачи — видишь %.

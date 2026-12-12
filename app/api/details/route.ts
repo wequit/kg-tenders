@@ -36,7 +36,12 @@ export async function POST(req: NextRequest) {
       }
     }
     await sql.query(
-      `update tenders set details = $2, details_at = now(), okgz = $3, region = coalesce(region, $4) where id = $1`,
+      `update tenders set details = $2::jsonb, details_at = now(), okgz = $3, region = coalesce(region, $4),
+         brief = jsonb_build_object('lots', coalesce(jsonb_array_length($2::jsonb->'lots'), 0),
+           'items', left((select string_agg(distinct coalesce(nullif(left(i->>'spec', 80), ''), split_part(i->>'okgz', ' : ', 2)), ' · ')
+              from jsonb_array_elements(coalesce($2::jsonb->'lots', '[]')) l, jsonb_array_elements(coalesce(l->'items', '[]')) i), 400),
+           'lot_names', left((select string_agg(l->>'name', ' · ') from jsonb_array_elements(coalesce($2::jsonb->'lots', '[]')) l), 300))
+       where id = $1`,
       [id, JSON.stringify(details), [...codes], details.region ?? null],
     );
   }
