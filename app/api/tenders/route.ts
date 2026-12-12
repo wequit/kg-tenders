@@ -15,7 +15,7 @@ export async function GET() {
   await ensureSchema();
   const t1 = Date.now();
   // 20 секунд держим готовый список в памяти: переходы туда-обратно не дёргают базу.
-  const [tenders, runs, [st]] = await memo('tenders', 20e3, () => Promise.all([sql.query(
+  const [tenders, runs, [st]] = await memo(`tenders:${me.tg_id}`, 20e3, () => Promise.all([sql.query(
     `select t.id, t.source, t.number, t.title, t.org, t.kind, t.method, t.category, t.region, t.amount::float8 as amount,
             t.published_at, t.deadline, t.first_seen,
             array(select distinct left(c, 2) from unnest(t.okgz) c) as okgz,
@@ -29,13 +29,13 @@ export async function GET() {
               'workdays', x.flags->'workdays', 'sample', x.flags->'sample', 'slow_supplier', x.flags->'slow_supplier',
               'experience', case when x.flags->>'experience' is not null then 'требуется опыт' end, 'exp_need', x.flags->'exp_need', 'exp_ok', x.flags->'exp_ok',
               'gopp_today', x.flags->'gopp_today')) end as flags
-     from tenders t left join marks m on m.tender_id = t.id left join matches x on x.tender_id = t.id
+     from tenders t left join marks m on m.tender_id = t.id left join pmatches x on x.owner = $1 and x.tender_id = t.id
        left join (select tender_id, count(*)::int as n from comments group by tender_id) c on c.tender_id = t.id
      where t.deadline > now() - interval '1 day'
-     order by t.published_at desc nulls last`),
+     order by t.published_at desc nulls last`, [me.tg_id]),
     // Последний результат по каждому порталу.
     sql.query('select at, report from runs order by id desc limit 50'),
-    sql.query("select v from settings where k = 'match'"),
+    sql.query('select v from settings where k = $1', [`match:${me.tg_id}`]),
   ]));
   const t2 = Date.now();
   const sources: Record<string, { at: string; open?: number; error?: string }> = {};

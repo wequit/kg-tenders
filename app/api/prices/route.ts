@@ -10,16 +10,19 @@ export const dynamic = 'force-dynamic';
 
 // Какие прайсы загружены.
 export async function GET() {
-  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const me = await memberUser();
+  if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
+  const o = me.tg_id;
   const files = await sql.query(
-    `select p.*, (select count(*)::int from catalog c where c.supplier = p.supplier) as in_catalog from price_files p order by supplier`);
-  const settings = await getSettings();
-  const [{ n }] = await sql.query('select count(*)::int as n from catalog');
+    `select p.*, (select count(*)::int from pcatalog c where c.owner = p.owner and c.supplier = p.supplier) as in_catalog
+     from pprice_files p where p.owner = $1 order by supplier`, [o]);
+  const settings = await getSettings(o);
+  const [{ n }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [o]);
   const [m] = await sql.query(
-    `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from matches`);
+    `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from pmatches where owner = $1`, [o]);
   const fit: Record<string, number> = {};
-  for (const t of await loadFit()) fit[t.kind] = (fit[t.kind] || 0) + 1;
+  for (const t of await loadFit(o)) fit[t.kind] = (fit[t.kind] || 0) + 1;
   return NextResponse.json({ files, settings, catalog: n, matches: m, fit });
 }
 
@@ -40,31 +43,33 @@ export async function POST(req: NextRequest) {
     if (!seen.has(key)) seen.set(key, { ...r, supplier, key });
   }
   const list = [...seen.values()];
-  await sql.query('delete from catalog where supplier = $1', [supplier]);
+  // Удаляются только позиции этого поставщика в своих прайсах — перед загрузкой новой версии того же прайса.
+  await sql.query('delete from pcatalog where owner = $1 and supplier = $2', [me.tg_id, supplier]);
   for (let i = 0; i < list.length; i += 1500) {
     await sql.query(
-      `insert into catalog (key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty)
-       select key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty
+      `insert into pcatalog (owner, key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty)
+       select $2::bigint, key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty
        from jsonb_to_recordset($1::jsonb) as x(key text, supplier text, city text, lead_days int, category text, name text, code text,
          brand text, price numeric, currency text, stock text, warranty text)
-       on conflict (key) do nothing`, [JSON.stringify(list.slice(i, i + 1500))]);
+       on conflict (owner, key) do nothing`, [JSON.stringify(list.slice(i, i + 1500)), me.tg_id]);
   }
   await sql.query(
-    `insert into price_files (supplier, file, rows, price_date, uploaded_by, uploaded_at) values ($1, $2, $3, $4, $5, now())
-     on conflict (supplier) do update set file = $2, rows = $3, price_date = $4, uploaded_by = $5, uploaded_at = now()`,
-    [supplier, file, list.length, date || null, me.name]);
+    `insert into pprice_files (owner, supplier, file, rows, price_date, uploaded_by, uploaded_at) values ($6, $1, $2, $3, $4, $5, now())
+     on conflict (owner, supplier) do update set file = $2, rows = $3, price_date = $4, uploaded_by = $5, uploaded_at = now()`,
+    [supplier, file, list.length, date || null, me.name, me.tg_id]);
   // Курс из шапки прайса Альянса (USD, курс 90) — запоминаем, его можно поправить на странице.
-  if (rate && rate > 1) { const s = await getSettings(); s.rates[supplier] = rate; await saveSettings(s); }
-  const run = await recompute({ origin: req.nextUrl.origin });
+  if (rate && rate > 1) { const s = await getSettings(me.tg_id); s.rates[supplier] = rate; await saveSettings(me.tg_id, s); }
+  const run = await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true });
   return NextResponse.json({ ok: true, saved: list.length, run });
 }
 
 // Удалить прайс поставщика.
 export async function DELETE(req: NextRequest) {
-  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const me = await memberUser();
+  if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const supplier = req.nextUrl.searchParams.get('supplier');
-  await sql.query('delete from catalog where supplier = $1', [supplier]);
-  await sql.query('delete from price_files where supplier = $1', [supplier]);
-  return NextResponse.json({ ok: true, run: await recompute({ origin: req.nextUrl.origin }) });
+  await sql.query('delete from pcatalog where owner = $1 and supplier = $2', [me.tg_id, supplier]);
+  await sql.query('delete from pprice_files where owner = $1 and supplier = $2', [me.tg_id, supplier]);
+  return NextResponse.json({ ok: true, run: await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true }) });
 }
 

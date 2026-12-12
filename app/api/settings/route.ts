@@ -7,9 +7,10 @@ export const maxDuration = 60;
 
 // Курсы, наценки, порог прибыли, уведомления. После сохранения всё пересчитывается.
 export async function POST(req: NextRequest) {
-  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const me = await memberUser();
+  if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const body = (await req.json()) as Partial<Settings>;
-  const s = await getSettings();
+  const s = await getSettings(me.tg_id);
   const num = (v: unknown, lo: number, hi: number) => { const n = Number(v); return isFinite(n) && n >= lo && n <= hi ? n : undefined; };
   for (const [k, v] of Object.entries(body.rates || {})) { const n = num(v, 0.01, 1000); if (n) s.rates[k] = n; }
   s.kzt = num(body.kzt, 0.01, 10) ?? s.kzt;
@@ -19,10 +20,11 @@ export async function POST(req: NextRequest) {
   if (typeof body.notify === 'boolean') s.notify = body.notify;
   if (Array.isArray(body.companies)) s.companies = body.companies.slice(0, 10)
     .map((c) => ({ name: String(c?.name || '').slice(0, 60).trim(), sum: num(c?.sum, 0, 1e11) ?? 0 })).filter((c) => c.name);
-  await saveSettings(s);
-  return NextResponse.json({ ok: true, settings: s, run: await recompute({ origin: req.nextUrl.origin }) });
+  await saveSettings(me.tg_id, s);
+  return NextResponse.json({ ok: true, settings: s, run: await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true }) });
 }
 export async function GET() {
-  if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
-  return NextResponse.json(await getSettings());
+  const me = await memberUser();
+  if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  return NextResponse.json(await getSettings(me.tg_id));
 }

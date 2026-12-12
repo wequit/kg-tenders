@@ -147,3 +147,94 @@ create unique index if not exists users_email on users (lower(email))
 create unique index if not exists users_google on users (google_sub)
 ;
 create sequence if not exists user_ids start 1
+;
+create table if not exists pcatalog (
+  owner bigint not null,
+  key text not null,
+  supplier text not null,
+  city text,
+  lead_days int,
+  category text,
+  name text not null,
+  code text,
+  brand text,
+  price numeric not null,
+  currency text not null,
+  stock text,
+  warranty text,
+  updated_at timestamptz not null default now(),
+  primary key (owner, key)
+)
+;
+create table if not exists pprice_files (
+  owner bigint not null,
+  supplier text not null,
+  file text,
+  rows int,
+  price_date text,
+  uploaded_by text,
+  uploaded_at timestamptz not null default now(),
+  primary key (owner, supplier)
+)
+;
+create table if not exists pmatches (
+  owner bigint not null,
+  tender_id text not null references tenders(id) on delete cascade,
+  cost numeric,
+  profit numeric,
+  profit_est numeric,
+  profit_part numeric,
+  items_total int,
+  items_exact int,
+  items_possible int,
+  flags jsonb,
+  summary jsonb,
+  computed_at timestamptz not null default now(),
+  notified_at timestamptz,
+  primary key (owner, tender_id)
+)
+;
+create index if not exists pmatches_tender on pmatches (tender_id)
+;
+create table if not exists ppicks (
+  owner bigint not null,
+  tender_id text not null references tenders(id) on delete cascade,
+  lot int not null,
+  item int not null,
+  catalog_key text not null,
+  by_user text,
+  at timestamptz not null default now(),
+  primary key (owner, tender_id, lot, item)
+)
+;
+insert into pcatalog (owner, key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty, updated_at)
+select u.tg_id, c.key, c.supplier, c.city, c.lead_days, c.category, c.name, c.code, c.brand, c.price, c.currency, c.stock, c.warranty, c.updated_at
+from catalog c, (select tg_id from users where role = 'admin' and tg_id > 0 order by created_at limit 1) u
+where not exists (select 1 from settings where k = 'migrated_owner')
+on conflict do nothing
+;
+insert into pprice_files (owner, supplier, file, rows, price_date, uploaded_by, uploaded_at)
+select u.tg_id, p.supplier, p.file, p.rows, p.price_date, p.uploaded_by, p.uploaded_at
+from price_files p, (select tg_id from users where role = 'admin' and tg_id > 0 order by created_at limit 1) u
+where not exists (select 1 from settings where k = 'migrated_owner')
+on conflict do nothing
+;
+insert into pmatches (owner, tender_id, cost, profit, profit_est, profit_part, items_total, items_exact, items_possible, flags, summary, computed_at, notified_at)
+select u.tg_id, m.tender_id, m.cost, m.profit, m.profit_est, m.profit_part, m.items_total, m.items_exact, m.items_possible, m.flags, m.summary, m.computed_at, m.notified_at
+from matches m, (select tg_id from users where role = 'admin' and tg_id > 0 order by created_at limit 1) u
+where not exists (select 1 from settings where k = 'migrated_owner')
+on conflict do nothing
+;
+insert into ppicks (owner, tender_id, lot, item, catalog_key, by_user, at)
+select u.tg_id, p.tender_id, p.lot, p.item, p.catalog_key, p.by_user, p.at
+from picks p, (select tg_id from users where role = 'admin' and tg_id > 0 order by created_at limit 1) u
+where not exists (select 1 from settings where k = 'migrated_owner')
+on conflict do nothing
+;
+insert into settings (k, v)
+select 'match:' || u.tg_id, s.v from settings s, (select tg_id from users where role = 'admin' and tg_id > 0 order by created_at limit 1) u
+where s.k = 'match' and not exists (select 1 from settings where k = 'migrated_owner')
+on conflict do nothing
+;
+insert into settings (k, v) select 'migrated_owner', 'true'::jsonb where exists (select 1 from users where role = 'admin' and tg_id > 0)
+on conflict do nothing

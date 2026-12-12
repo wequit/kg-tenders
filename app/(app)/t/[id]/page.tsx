@@ -33,8 +33,8 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   if (!t) notFound();
   const d: Details = t.details || {};
   const guest = me.role === 'guest';
-  const idx = d.lots?.length && !guest ? await loadIndex() : null;
-  const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor([t.id]))[t.id]) : null;
+  const idx = d.lots?.length && !guest ? await loadIndex(me.tg_id) : null;
+  const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor(me.tg_id, [t.id]))[t.id]) : null;
   const src = SOURCES[t.source];
   const left = daysLeft(t.deadline);
   const conds: [string, unknown][] = [
@@ -147,7 +147,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
             <section className="d-section">
               <h2>Сверка с прайсами</h2>
               {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />
-                : <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>.</div>}
+                : <div className="note-box">Ваши прайсы ещё не загружены. Загрузите свои на странице <Link href="/prices">«Прайсы»</Link>.</div>}
             </section>
           )}
         </main>
