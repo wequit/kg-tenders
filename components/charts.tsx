@@ -21,7 +21,7 @@ export function BarList({ title, bars, money, unit, share = true, className = ''
   const total = bars.reduce((a, b) => a + b.value, 0);
   return (
     <section className={`panel chart ${className}`}>
-      <Head title={title} total={bars.length > 1 ? `всего ${nf(Math.round(total * 10) / 10, money)}${unit ? ` ${unit}` : ''}` : undefined} />
+      <Head title={title} total={share && bars.length > 1 ? `всего ${nf(Math.round(total * 10) / 10, money)}${unit ? ` ${unit}` : ''}` : undefined} />
       {!bars.length ? <p className="muted small" style={{ margin: 0 }}>Нет данных.</p> : (
         <div className="blist">
           {bars.map((b) => {
