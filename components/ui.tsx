@@ -35,3 +35,19 @@ export function Panel({ title, actions, children, className = '' }: { title?: Re
 export function Empty({ children }: { children: React.ReactNode }) {
   return <div className="empty">{children}</div>;
 }
+
+// Заголовок страницы: название, пояснение под ним и действия справа.
+export function PageHead({ title, sub, children }: { title: React.ReactNode; sub?: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="page-head">
+      <div><h1>{title}</h1>{sub && <p>{sub}</p>}</div>
+      {children}
+    </div>
+  );
+}
+
+// Плитка-показатель. href — плитка ссылкой.
+export function Tile({ value, label, hint, href }: { value: React.ReactNode; label: React.ReactNode; hint?: React.ReactNode; href?: string }) {
+  const body = <><b>{value}</b><span>{label}</span>{hint && <small>{hint}</small>}</>;
+  return href ? <Link className="tile" href={href}>{body}</Link> : <div className="tile">{body}</div>;
+}

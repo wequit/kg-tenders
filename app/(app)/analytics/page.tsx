@@ -8,10 +8,11 @@ import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtBig } from '@/lib/fmt';
 import { sql } from '@/lib/db';
 import { OKGZ, SOURCES } from '@/lib/dict';
+import { BarList as Chart, Donut, Columns as Cols, type Bar } from '@/components/charts';
+import { PageHead, Tile } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-type Bar = { label: string; value: number; title?: string; href?: string };
 
 // Аналитика по тендерам, которые подходят под прайсы (точно или по похожим).
 const PROFILE = ['30', '31', '32', '35', '39', '48'];   // оргтехника, электрика, связь, безопасность, бытовая техника, ПО
@@ -67,97 +68,53 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const perDay = days.map((d) => ({ d, n: good.filter((t) => t.published_at && new Date(Date.parse(t.published_at) + 6 * 3600e3).toISOString().slice(0, 10) === d).length }));
 
   return (
-    <>
-      <div className="pg">
-        <h1>Аналитика</h1>
-        <div className="tabs">
-          <Link className={`tab ${scope !== 'profile' ? 'on' : ''}`} href="/analytics"><b style={{ fontSize: 15 }}>Весь рынок</b><span>все открытые тендеры</span></Link>
-          <Link className={`tab ${scope === 'profile' ? 'on' : ''}`} href="/analytics?scope=profile"><b style={{ fontSize: 15 }}>Наш профиль</b><span>техника, связь, безопасность, ПО</span></Link>
+    <div className="pg">
+      <PageHead title="Аналитика" sub={scope === 'profile' ? 'Только наш профиль: оргтехника, электрика, связь, безопасность, бытовая техника, ПО.' : 'Все открытые тендеры на четырёх порталах.'}>
+        <div className="seg wide" role="tablist">
+          <Link className={scope !== 'profile' ? 'on' : ''} href="/analytics">Весь рынок</Link>
+          <Link className={scope === 'profile' ? 'on' : ''} href="/analytics?scope=profile">Наш профиль</Link>
         </div>
-        <h2 className="sec">Рынок</h2>
-        <div className="tiles">
-          <div className="tile"><b>{market.count.toLocaleString('ru-RU')}</b><span>открытых тендеров</span></div>
-          <div className="tile"><b>{fmtBig(market.sum)}</b><span>общая сумма, сом</span></div>
-          <div className="tile"><b>{market.week}</b><span>новых за 7 дней</span></div>
-          <div className="tile"><b>{market.count ? fmtMoney(market.sum / market.count) : '—'}</b><span>средняя сумма, сом</span></div>
-        </div>
-        <div className="charts">
-          <Chart title="По разделам ОКГЗ, тендеров" bars={market.okgz} />
-          <Chart title="По разделам ОКГЗ, млн сом" bars={market.okgzSum} />
-          <Chart title="Крупнейшие заказчики, млн сом" bars={market.orgs} />
-          <Chart title="По регионам, тендеров" bars={market.regions} />
-          <Chart title="По сумме тендера" bars={market.amounts} />
-          <Chart title="По сроку подачи" bars={market.deadlines} />
-          <Chart title="Вид закупки" bars={market.kinds} />
-          <Chart title="Порталы" bars={market.sources} />
-          <Cols title="Новые тендеры по дням публикации" data={market.days} />
-        </div>
-
-        <h2 className="sec">Сверка с прайсами</h2>
-        {!catalog ? <div className="note-box">Прайсы не загружены, поэтому сверки нет. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>, и здесь появятся подходящие тендеры, прибыль и разбивка по поставщикам.</div> : <>
-        <p className="muted" style={{ margin: 0 }}>По открытым тендерам на товары. «Подходят» — лот целиком закрывается прайсами и подача с наценкой укладывается в лимит; учтены и похожие совпадения.</p>
-        <div className="tiles">
-          <Link className="tile" href="/fit?tab=fit"><b>{exact.length}</b><span>подходят точно</span></Link>
-          <Link className="tile" href="/fit?tab=maybe"><b>{good.length - exact.length}</b><span>подходят по похожим</span></Link>
-          <div className="tile"><b>{fmtMoney(total)}</b><span>возможная прибыль по ним, сом</span></div>
-          <div className="tile"><b>{good.length ? fmtMoney(total / good.length) : '—'}</b><span>в среднем на тендер, сом</span></div>
-        </div>
-        {!good.length && <div className="note-box">Подходящих тендеров пока нет. Проверьте, загружены ли <Link href="/prices">прайсы</Link>.</div>}
-        <div className="charts">
-          <Chart title="От всех тендеров к подходящим" bars={funnel} />
-          <Chart title="Почему остальные не подходят" bars={why} />
-          <Chart title="Возможная прибыль по поставщикам, сом" bars={profitBySupplier} money />
-          <Chart title="В скольких подходящих тендерах нужен поставщик" bars={suppliers} />
-          <Chart title="Подходящие по прибыли" bars={byProfit} />
-          <Chart title="Подходящие по сроку подачи" bars={byDeadline} />
-          <Chart title="Подходящие по регионам" bars={regions} />
-          <Chart title="Работа команды по подходящим" bars={team} />
-          <Cols title="Новые подходящие по дням публикации" data={perDay} />
-        </div>
-        </>}
+      </PageHead>
+      <div className="kpis">
+        <Tile value={market.count.toLocaleString('ru-RU')} label="открытых тендеров" hint={`${market.week} новых за 7 дней`} />
+        <Tile value={fmtBig(market.sum)} label="общая сумма, сом" />
+        <Tile value={market.count ? fmtBig(market.sum / market.count) : '—'} label="средний тендер, сом" />
+        <Tile value={market.count ? fmtBig(market.median) : '—'} label="медиана, сом" hint="половина тендеров дешевле" />
       </div>
-    </>
-  );
-}
-
-function Chart({ title, bars, money }: { title: string; bars: Bar[]; money?: boolean }) {
-  const max = Math.max(1, ...bars.map((b) => b.value));
-  return (
-    <section className="panel">
-      <h2>{title}</h2>
-      {!bars.length ? <p className="muted small" style={{ margin: 0 }}>Нет данных.</p> : (
-        <div className="hbars">
-          {bars.map((b) => {
-            const row = (
-              <>
-                <span className="lbl">{b.label}</span>
-                <span className="track"><span className="fill" style={{ display: 'block', width: `${(b.value / max) * 100}%` }} /></span>
-                <span className="val">{money ? fmtMoney(b.value) : b.value}</span>
-              </>
-            );
-            const tip = `${b.label}: ${money ? `${fmtMoney(b.value)} сом` : b.value}${b.title ? ` — ${b.title}` : ''}`;
-            return b.href
-              ? <a key={b.label} className="hbar" href={b.href} title={tip} style={{ color: 'inherit', textDecoration: 'none' }}>{row}</a>
-              : <div key={b.label} className="hbar" title={tip}>{row}</div>;
-          })}
-        </div>
-      )}
-    </section>
-  );
-}
-
-function Cols({ title, data }: { title: string; data: { d: string; n: number }[] }) {
-  const max = Math.max(1, ...data.map((x) => x.n));
-  const dm = (d: string) => `${d.slice(8)}.${d.slice(5, 7)}`;
-  return (
-    <section className="panel">
-      <h2>{title}</h2>
-      <div className="cols">
-        {data.map((x) => <div key={x.d} className="col" title={`${dm(x.d)}: ${x.n}`}><i style={{ height: `${(x.n / max) * 100}%` }} /></div>)}
+      <div className="charts">
+        <Cols className="wide" title="Новые тендеры по дням публикации" data={market.days} />
+        <Donut title="Порталы" parts={market.sources} center="тендеров" />
+        <Donut title="Вид закупки" parts={market.kinds} center="тендеров" />
+        <Chart title="Разделы ОКГЗ, тендеров" bars={market.okgz} />
+        <Chart title="Разделы ОКГЗ, млн сом" bars={market.okgzSum} unit="млн" />
+        <Chart title="Крупнейшие заказчики, млн сом" bars={market.orgs} unit="млн" share={false} />
+        <Chart title="Регионы" bars={market.regions} />
+        <Chart title="Сумма тендера" bars={market.amounts} />
+        <Chart title="Сколько дней до подачи" bars={market.deadlines} />
       </div>
-      <div className="cols-x">{data.map((x, i) => <span key={x.d}>{i % 2 ? '' : dm(x.d)}</span>)}</div>
-      <p className="muted small" style={{ margin: 0 }}>Всего за {data.length} дней: {data.reduce((a, x) => a + x.n, 0)}, максимум в день: {max}.</p>
-    </section>
+
+      <h2 className="sec">Сверка с моими прайсами</h2>
+      {!catalog ? <div className="note-box">Прайсы не загружены, поэтому сверки нет. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>, и здесь появятся подходящие тендеры, прибыль и разбивка по поставщикам.</div> : <>
+      <div className="kpis">
+        <Tile href="/fit?tab=fit" value={exact.length} label="подходят точно" />
+        <Tile href="/fit?tab=maybe" value={good.length - exact.length} label="подходят по похожим" />
+        <Tile value={fmtBig(total)} label="возможная прибыль, сом" hint="по всем подходящим" />
+        <Tile value={good.length ? fmtMoney(total / good.length) : '—'} label="в среднем на тендер, сом" />
+      </div>
+      {!good.length && <div className="note-box">Подходящих тендеров пока нет. Проверьте, загружены ли <Link href="/prices">прайсы</Link>.</div>}
+      <div className="charts">
+        <Chart title="От всех тендеров к подходящим" bars={funnel} share={false} />
+        <Chart title="Почему остальные не подходят" bars={why} />
+        <Chart title="Прибыль по поставщикам, сом" bars={profitBySupplier} money />
+        <Chart title="В скольких подходящих нужен поставщик" bars={suppliers} share={false} />
+        <Chart title="Подходящие по прибыли" bars={byProfit} />
+        <Chart title="Подходящие по сроку подачи" bars={byDeadline} />
+        <Chart title="Подходящие по регионам" bars={regions} />
+        <Chart title="Работа команды по подходящим" bars={team} />
+        <Cols className="wide" title="Новые подходящие по дням публикации" data={perDay} />
+      </div>
+      </>}
+    </div>
   );
 }
 
@@ -169,6 +126,8 @@ async function marketData(profile: boolean) {
   const list = profile ? rows.filter((r) => (r.okgz || []).some((c: string) => PROFILE.includes(c.slice(0, 2)))) : rows;
   const count = list.length;
   const sum = list.reduce((a, r) => a + (r.amount || 0), 0);
+  const am = list.map((r) => r.amount || 0).filter((x) => x > 0).sort((a, b) => a - b);
+  const median = am.length ? am[Math.floor(am.length / 2)] : 0;
   const week = list.filter((r) => r.published_at && Date.parse(r.published_at) > Date.now() - 7 * 864e5).length;
   const top = (m: Map<string, number>, n = 10, scale = 1) =>
     [...m].sort((a, b) => b[1] - a[1]).slice(0, n).map(([label, v]) => ({ label, value: Math.round((v / scale) * 10) / 10 }));
@@ -186,10 +145,10 @@ async function marketData(profile: boolean) {
   }
   const bucket = (defs: [string, number, number][], f: (r: (typeof list)[number]) => number) =>
     defs.map(([label, a, b]) => ({ label, value: list.filter((r) => { const x = f(r); return x > a && x <= b; }).length }));
-  const days = Array.from({ length: 14 }, (_, i) => new Date(Date.now() - (13 - i) * 864e5 + 6 * 3600e3).toISOString().slice(0, 10))
+  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.now() - (29 - i) * 864e5 + 6 * 3600e3).toISOString().slice(0, 10))
     .map((d) => ({ d, n: list.filter((r) => r.published_at && new Date(Date.parse(r.published_at) + 6 * 3600e3).toISOString().slice(0, 10) === d).length }));
   return {
-    count, sum, week, days,
+    count, sum, median, week, days,
     okgz: top(okgz, 12), okgzSum: top(okgzSum, 12, 1e6), orgs: top(orgs, 10, 1e6), regions: top(regions, 10),
     kinds: top(kinds), sources: top(sources),
     amounts: bucket([['до 100 тыс.', -1, 1e5], ['100–500 тыс.', 1e5, 5e5], ['0,5–2 млн', 5e5, 2e6], ['2–10 млн', 2e6, 1e7], ['от 10 млн', 1e7, 1e15]], (r) => r.amount ?? -2),

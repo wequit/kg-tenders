@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { PageHead } from '@/components/ui';
 import { useEffect, useState } from 'react';
 import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
@@ -74,7 +75,7 @@ export default function Prices() {
 
   return (
     <div className="pg">
-      <h1>Мои прайсы</h1>
+      <PageHead title="Мои прайсы" sub="Ваши прайсы поставщиков: с ними сверяются все открытые тендеры. Их видите только вы." />
 
       <section className="panel">
         <h2>Что получилось</h2>

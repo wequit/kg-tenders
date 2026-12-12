@@ -4,7 +4,8 @@ import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
 import { getSettings } from '@/lib/matchrun';
 import { STATUSES } from '@/lib/dict';
-import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
+import { fmtMoney, fmtBig, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
+import { PageHead, Tile, Pill } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,13 +38,13 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <div className="pg">
-        <h1>Моё</h1>
-        <div className="tiles">
-          <div className="tile"><b>{open.length}</b><span>моих открытых тендеров</span></div>
-          <div className="tile"><b>{mine.filter((t) => t.status === 'submitted').length}</b><span>подано заявок</span></div>
-          <div className="tile"><b>{fmtMoney(potential)}</b><span>возможная прибыль по моим открытым, сом</span></div>
-          <div className="tile"><b>{watching.length}</b><span>отслеживаю</span></div>
-          <div className="tile"><b>{favs.length}</b><span>в избранном</span></div>
+        <PageHead title="Моё" sub="Ваши тендеры, избранное и уведомления." />
+        <div className="kpis">
+          <Tile value={open.length} label="моих открытых тендеров" />
+          <Tile value={mine.filter((t) => t.status === 'submitted').length} label="подано заявок" />
+          <Tile value={fmtBig(potential)} label="возможная прибыль, сом" hint="по моим открытым" />
+          <Tile value={watching.length} label="отслеживаю" />
+          <Tile value={favs.length} label="в избранном" />
         </div>
         <List title="Избранное" hint="Тендеры, отмеченные сердечком. Избранное видите только вы." rows={favs} />
         <List title="Мои тендеры" hint="Тендеры, которые вы взяли на себя кнопкой «Взять»." rows={mine} />
@@ -72,11 +73,11 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
 function List({ title, hint, rows }: { title: string; hint: string; rows: Row[] }) {
   return (
     <section className="panel">
-      <h2>{title}</h2>
+      <div className="panel-head"><h2>{title}</h2><span className="muted small">{rows.length || ''}</span></div>
       <p className="muted small" style={{ margin: 0 }}>{hint}</p>
       {!rows.length ? <p className="muted" style={{ margin: 0 }}>Пока ничего.</p> : (
         <table className="rows">
-          <thead><tr><th>Тендер</th><th>Сумма</th><th>Прибыль</th><th>Подача</th><th>Статус</th></tr></thead>
+          <thead><tr><th>Тендер</th><th className="num">Сумма</th><th className="num">Прибыль</th><th>Подача</th><th>Статус</th></tr></thead>
           <tbody>
             {rows.map((t) => {
               const d = daysLeft(t.deadline);
@@ -84,10 +85,10 @@ function List({ title, hint, rows }: { title: string; hint: string; rows: Row[] 
               return (
                 <tr key={t.id} style={{ opacity: d < 0 || t.status === 'reject' ? 0.55 : 1 }}>
                   <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}</div></td>
-                  <td className="nowrap">{fmtMoney(t.amount)}</td>
-                  <td className="nowrap">{t.profit ? fmtMoney(t.profit) : t.profit_est ? `≈${fmtMoney(t.profit_est)}` : '—'}</td>
-                  <td className="nowrap" title={fmtDate(t.deadline)}>{leftLabel(d)}</td>
-                  <td><span style={{ color: st.color, fontWeight: 600 }}>{st.name}</span></td>
+                  <td className="nowrap num">{fmtMoney(t.amount)}</td>
+                  <td className="nowrap num">{t.profit ? <Pill tone="ok">{fmtMoney(t.profit)}</Pill> : t.profit_est ? <Pill tone="ok" dashed>≈{fmtMoney(t.profit_est)}</Pill> : '—'}</td>
+                  <td className="nowrap" title={fmtDate(t.deadline)}>{d < 0 ? <span className="muted">прошёл</span> : <Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill>}</td>
+                  <td className="nowrap"><span className="dot" style={{ ['--c' as string]: st.color }} />{st.name}</td>
                 </tr>
               );
             })}

@@ -6,6 +6,7 @@ import { loadFit } from '@/lib/fitdata';
 import { FIT } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
+import { PageHead, Pill } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,8 +28,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
   return (
     <>
       <div className="pg">
-        <h1>Подходящие тендеры</h1>
-        <p className="muted" style={{ margin: 0 }}>Открытые тендеры на товары, сверенные с вашими прайсами. Порядок: сначала самые прибыльные.</p>
+        <PageHead title="Подходящие тендеры" sub="Открытые тендеры на товары, сверенные с вашими прайсами. Сначала самые прибыльные." />
         {!catalog && <div className="note-box">У вас ещё нет своих прайсов, поэтому сверять не с чем. Загрузите их на странице <Link href="/prices">«Прайсы»</Link> — сверка, прибыль и уведомления будут по вашим ценам.</div>}
         <div className="tabs">
           {TABS.map((k) => (
@@ -36,24 +36,29 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
           ))}
         </div>
         <section className="panel">
-          <h2>{NAME(tab)}</h2>
+          <div className="panel-head"><h2>{NAME(tab)}</h2><span className="muted small">{list.length} тендеров</span></div>
           <p className="muted small" style={{ margin: 0 }}>{HINT(tab)}.{list.length > shown.length ? ` Показаны первые ${shown.length} из ${list.length}.` : ''}</p>
           {!shown.length ? <p className="muted">Здесь пока пусто.</p> : (
             <table className="rows">
-              <thead><tr><th>Тендер</th><th>Сумма</th><th>Подача</th><th>Почему</th><th>Риски</th><th>Статус</th></tr></thead>
+              <thead><tr><th>Тендер</th><th className="num">Сумма</th><th>Подача</th><th>Почему</th><th>Риски</th><th>Статус</th></tr></thead>
               <tbody>
                 {shown.map((t) => {
                   const d = daysLeft(t.deadline);
                   const f = t.flags || {};
-                  const risks = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.sample && 'образец', f.experience && (f.exp_ok ? `опыт ок (${f.exp_ok})` : 'опыт')].filter(Boolean).join(', ');
+                  const st = STATUSES[t.status] || STATUSES.new;
                   return (
                     <tr key={t.id}>
                       <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
-                      <td className="nowrap">{fmtMoney(t.amount)}</td>
-                      <td className="nowrap" title={fmtDate(t.deadline)}><span className={d < 2 ? 'hot-text' : ''}>{leftLabel(d)}</span></td>
-                      <td>{t.reason}</td>
-                      <td className="small" title={f.experience || ''}>{risks || '—'}</td>
-                      <td className="small">{STATUSES[t.status]?.name}{t.assignee ? ` · ${t.assignee}` : ''}</td>
+                      <td className="nowrap num">{fmtMoney(t.amount)}</td>
+                      <td className="nowrap" title={fmtDate(t.deadline)}><Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill></td>
+                      <td className="small">{t.reason}</td>
+                      <td title={f.experience || ''}><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {f.gopp_urgent && <Pill tone="hot">ГОПП деньгами</Pill>}
+                        {f.sample && <Pill tone="warn">образец</Pill>}
+                        {f.experience && (f.exp_ok ? <Pill tone="ok">опыт: {f.exp_ok}</Pill> : <Pill tone="warn">опыт</Pill>)}
+                        {!f.gopp_urgent && !f.sample && !f.experience && <span className="muted">—</span>}
+                      </div></td>
+                      <td className="small nowrap"><span className="dot" style={{ ['--c' as string]: st.color }} />{st.name}{t.assignee ? ` · ${t.assignee}` : ''}</td>
                     </tr>
                   );
                 })}
