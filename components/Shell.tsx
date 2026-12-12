@@ -12,8 +12,8 @@ const NAV: [string, string, string][] = [
   ['/me', 'Моё', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0'],
   ['/analytics', 'Аналитика', 'M5 20V10m7 10V4m7 16v-7'],
   ['/prices', 'Прайсы', 'M4 4h10l6 6v10H4zM14 4v6h6'],
-  ['/settings', 'Настройки', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.2-1.3L14.3 2h-4l-.4 2.6a7.5 7.5 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.6l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.2 1.3l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3z'],
 ];
+const SETTINGS: [string, string, string] = ['/settings', 'Настройки', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7.4-3a7.4 7.4 0 0 0-.1-1.3l2-1.6-2-3.4-2.4 1a7.5 7.5 0 0 0-2.2-1.3L14.3 2h-4l-.4 2.6a7.5 7.5 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6a7.4 7.4 0 0 0 0 2.6l-2 1.6 2 3.4 2.4-1a7.5 7.5 0 0 0 2.2 1.3l.4 2.6h4l.4-2.6a7.5 7.5 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3z'];
 const TEAM: [string, string, string] = ['/team', 'Команда', 'M16 11a3 3 0 1 0 0-6M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-6 9a6 6 0 0 1 12 0m4 0a6 6 0 0 0-3-5'];
 
 export const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
@@ -29,7 +29,8 @@ export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, ch
   // Гостю — только список тендеров.
   const nav = guest ? NAV.slice(0, 1) : isAdmin ? [...NAV, TEAM] : NAV;
   const on = (h: string) => (h === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(h));
-  const title = path.startsWith('/t/') ? 'Тендер' : nav.find(([h]) => on(h))?.[1] || '';
+  const bottom = guest ? [] : [SETTINGS];   // настройки — внизу сайдбара, отдельно от разделов
+  const title = path.startsWith('/t/') ? 'Тендер' : [...nav, ...bottom].find(([h]) => on(h))?.[1] || '';
   return (
     <div className={`shell${bg ? ' has-bg' : ''}`}>
       <BgLayer bg={bg} />
@@ -40,6 +41,11 @@ export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, ch
             <Link key={h} href={h} prefetch className={on(h) ? 'on' : ''}><Icon d={d} /><span>{n}</span></Link>
           ))}
         </nav>
+        {!!bottom.length && (
+          <nav className="side-bottom">
+            {bottom.map(([h, n, d]) => <Link key={h} href={h} prefetch className={on(h) ? 'on' : ''}><Icon d={d} /><span>{n}</span></Link>)}
+          </nav>
+        )}
         <div className="side-me">
           <span className="avatar">{user.slice(0, 1).toUpperCase()}</span>
           <span className="side-name">{user}</span>
