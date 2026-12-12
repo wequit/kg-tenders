@@ -461,3 +461,10 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 
 .hint-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px;
   background: var(--accent-soft, rgba(80,110,255,.08)); border: 1px solid var(--line); font-size: 13px; }
+
+/* Избранное: сердечко */
+.fav { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 8px; line-height: 0; }
+.fav:hover { color: #e5484d; background: rgba(229,72,77,.08); }
+.fav.on { color: #e5484d; }
+.fav.with-label { line-height: 1; padding: 6px 10px; border: 1px solid var(--line); font-size: 13px; font-weight: 600; }
+.fav.with-label.on { border-color: rgba(229,72,77,.4); background: rgba(229,72,77,.08); }

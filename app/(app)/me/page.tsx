@@ -24,6 +24,11 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
      where ${where} order by t.deadline < now(), t.deadline`, [me.name])) as Row[];
   const mine = await q('k.assignee = $1');
   const watching = await q(`k.updated_by = $1 and (k.assignee is null or k.assignee <> $1) and k.status in ('watch', 'take')`);
+  const favs = (await sql.query(
+    `select t.id, t.title, t.org, t.amount::float8 as amount, t.deadline, coalesce(k.status, 'new') as status, k.assignee, f.at as updated_at,
+            m.profit::float8 as profit, m.profit_est::float8 as profit_est
+     from favorites f join tenders t on t.id = f.tender_id left join marks k on k.tender_id = t.id left join matches m on m.tender_id = t.id
+     where f.tg_id = $1 order by t.deadline < now(), t.deadline`, [me.tg_id])) as Row[];
   const [prefs] = await sql.query('select notify, min_profit::float8 as min_profit from user_prefs where tg_id = $1', [me.tg_id]);
   const s = await getSettings();
   const open = mine.filter((t) => Date.parse(t.deadline) > Date.now());
@@ -38,7 +43,9 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           <div className="tile"><b>{mine.filter((t) => t.status === 'submitted').length}</b><span>подано заявок</span></div>
           <div className="tile"><b>{fmtMoney(potential)}</b><span>возможная прибыль по моим открытым, сом</span></div>
           <div className="tile"><b>{watching.length}</b><span>отслеживаю</span></div>
+          <div className="tile"><b>{favs.length}</b><span>в избранном</span></div>
         </div>
+        <List title="Избранное" hint="Тендеры, отмеченные сердечком. Избранное видите только вы." rows={favs} />
         <List title="Мои тендеры" hint="Тендеры, которые вы взяли на себя кнопкой «Взять»." rows={mine} />
         <List title="Отслеживаю" hint="Тендеры, которым вы поставили «Смотрим» или «Берём», но не взяли на себя." rows={watching} />
         <section className="panel">

@@ -6,6 +6,7 @@ import { SOURCES, STATUSES, REGIONS, OKGZ, PRESETS } from '@/lib/dict';
 import { fmtMoney, fmtBig, fmtDate, daysLeft, leftLabel, norm, searchTerms } from '@/lib/fmt';
 import { SkCards } from './Skeleton';
 import { Pill, Stat, Empty, type Tone } from './ui';
+import { Heart, saveFav } from './FavButton';
 
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
@@ -20,7 +21,7 @@ export type Tender = {
 type Filters = {
   q: string; preset: string; sources: string[]; kinds: string[]; regions: string[]; methods: string[]; okgz: string[];
   minSum: string; maxSum: string; minDays: string; maxDays: string; published: string; status: string;
-  onlyNew: boolean; mine: boolean; sort: string;
+  onlyNew: boolean; mine: boolean; fav: boolean; sort: string;
   minProfit: string; useEst: boolean; onlyMatched: boolean; hideGoppUrgent: boolean; hideSample: boolean; hideExp: boolean;
 };
 // Текст для поиска по тендеру: название, лоты, товары, категория, заказчик, номер (кешируется).
@@ -32,7 +33,7 @@ const hayOf = (t: Tender) => {
 };
 const DEFAULT: Filters = {
   q: '', preset: 'it', sources: Object.keys(SOURCES), kinds: ['Товары'], regions: [], methods: [], okgz: [],
-  minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, sort: 'new',
+  minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, fav: false, sort: 'new',
   minProfit: '', useEst: true, onlyMatched: false, hideGoppUrgent: true, hideSample: false, hideExp: false,
 };
 // С галочкой «похожие» считаем и прибыль по частично закрытым лотам (остальное докупить на стороне).
@@ -50,6 +51,7 @@ export default function Board({ user }: { user: string }) {
   const [f, setF] = useState<Filters>(DEFAULT);
   const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(60);
+  const [favs, setFavs] = useState<Set<string>>(new Set());
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => { setF((x) => ({ ...x, [k]: v })); setLimit(60); };
   const toggle = (k: 'sources' | 'kinds' | 'regions' | 'methods' | 'okgz', v: string) =>
     set(k, f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v]);
@@ -63,6 +65,13 @@ export default function Board({ user }: { user: string }) {
     };
     if (MEM) apply(MEM);
     else try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
+    // Избранное — своё у каждого, грузим отдельно от общего списка.
+    try { const c = sessionStorage.getItem('taptym.fav'); if (c) setFavs(new Set(JSON.parse(c))); } catch { /* */ }
+    fetch('/api/fav').then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j) return;
+      setFavs(new Set(j.ids));
+      try { sessionStorage.setItem('taptym.fav', JSON.stringify(j.ids)); } catch { /* */ }
+    });
     fetch('/api/tenders').then(async (r) => {
       if (r.status === 401) return void (location.href = '/login');
       const txt = await r.text();
@@ -109,6 +118,7 @@ export default function Board({ user }: { user: string }) {
       if (f.status !== 'active' && f.status !== 'all' && t.status !== f.status) return false;
       if (f.onlyNew && Date.parse(t.first_seen) < dayAgo) return false;
       if (f.mine && t.assignee !== user) return false;
+      if (f.fav && !favs.has(t.id)) return false;
       const pmin = parseFloat(f.minProfit) || 0;
       if (pmin && profitOf(t, f.useEst) < pmin) return false;
       if (f.onlyMatched && !(t.items_exact || (f.useEst && t.items_possible))) return false;
@@ -130,7 +140,7 @@ export default function Board({ user }: { user: string }) {
       profit: (a, b) => profitOf(b, f.useEst) - profitOf(a, f.useEst),
     };
     return out.sort(by[f.sort] || by.new);
-  }, [data, f, user]);
+  }, [data, f, user, favs]);
 
   // Сколько тендеров находит запрос без остальных фильтров — чтобы было видно, что их скрыли фильтры.
   const qAll = useMemo(() => {
@@ -149,6 +159,13 @@ export default function Board({ user }: { user: string }) {
   const soon = open.filter((t) => daysLeft(t.deadline) <= 2).length;
   const inWork = data.filter((t) => t.status === 'watch' || t.status === 'take').length;
   const submitted = data.filter((t) => t.status === 'submitted').length;
+
+  function toggleFav(id: string) {
+    const on = !favs.has(id);
+    const next = new Set(favs); if (on) next.add(id); else next.delete(id);
+    setFavs(next);
+    saveFav(id, on).then(() => { try { sessionStorage.setItem('taptym.fav', JSON.stringify([...next])); } catch { /* */ } });
+  }
 
   async function mark(id: string, patch: Partial<Pick<Tender, 'status' | 'assignee'>>) {
     setData((d) => d.map((t) => (t.id === id ? { ...t, ...patch, updated_by: user } : t)));
@@ -174,6 +191,7 @@ export default function Board({ user }: { user: string }) {
         <Stat value={loading ? null : fmtMoney(potential)} label="возможная прибыль по подходящим, сом" tone="ok" href="/fit?tab=maybe" />
         <Stat value={loading ? null : String(soon)} label="подача в ближайшие 2 дня" tone="hot" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
         <Stat value={loading ? null : `${inWork} / ${submitted}`} label="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
+        <Stat value={loading ? null : String(favs.size)} label={f.fav ? 'показано избранное' : 'в избранном'} tone="hot" onClick={() => set('fav', !f.fav)} />
         <Stat value={loading ? null : String(mineCount)} label={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
         <Stat value={loading ? null : String(rows.length)} label={`по фильтрам · ${fmtBig(total)} сом`} />
         <div className="sources-status">
@@ -269,6 +287,7 @@ export default function Board({ user }: { user: string }) {
               <option value="all">Все</option>
               {Object.entries(STATUSES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}
             </select>
+            <Check on={f.fav} onChange={() => set('fav', !f.fav)} label={`Только избранное (${favs.size})`} />
             <Check on={f.onlyNew} onChange={() => set('onlyNew', !f.onlyNew)} label="Только новые за сутки" />
             <Check on={f.mine} onChange={() => set('mine', !f.mine)} label="Только мои" />
           </Group>
@@ -289,7 +308,7 @@ export default function Board({ user }: { user: string }) {
 
           {loading && <SkCards n={9} />}
           <div className="cards">
-            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} />)}
+            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} fav={favs.has(t.id)} onFav={() => toggleFav(t.id)} />)}
           </div>
           {!loading && qAll > rows.length && (
             <div className="hint-bar">По запросу «{f.q}» найдено ещё {qAll - rows.length} — их скрывают фильтры (сумма, срок, тип, источник, статус).
@@ -303,7 +322,7 @@ export default function Board({ user }: { user: string }) {
   );
 }
 
-function Card({ t, user, mark }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void }) {
+function Card({ t, user, mark, fav, onFav }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void; fav: boolean; onFav: () => void }) {
   const d = daysLeft(t.deadline);
   const src = SOURCES[t.source];
   const fresh = Date.parse(t.first_seen) > Date.now() - 864e5;
@@ -315,6 +334,7 @@ function Card({ t, user, mark }: { t: Tender; user: string; mark: (id: string, p
         {t.region && <Pill>{t.region}</Pill>}
         {fresh && <Pill tone="accent">Новый</Pill>}
         <span className="deadline-slot" title={`Подача до ${fmtDate(t.deadline)}`}><Pill tone={d < 2 ? 'hot' : d < 5 ? 'warn' : 'neutral'} strong>⏱ {leftLabel(d)}</Pill></span>
+        <button className={`fav ${fav ? 'on' : ''}`} title={fav ? 'Убрать из избранного' : 'В избранное'} aria-pressed={fav} onClick={onFav}><Heart on={fav} /></button>
       </div>
       <Link className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link>
       <div className="card-org">{t.org}</div>

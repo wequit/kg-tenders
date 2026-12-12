@@ -128,3 +128,10 @@ update tenders t set brief = jsonb_build_object(
      from jsonb_array_elements(coalesce(t.details->'lots', '[]')) l, jsonb_array_elements(coalesce(l->'items', '[]')) i), 400),
   'lot_names', left((select string_agg(l->>'name', ' · ') from jsonb_array_elements(coalesce(t.details->'lots', '[]')) l), 300))
 where t.details is not null and t.brief is null
+;
+create table if not exists favorites (
+  tg_id bigint not null,
+  tender_id text not null references tenders(id) on delete cascade,
+  at timestamptz not null default now(),
+  primary key (tg_id, tender_id)
+)
