@@ -78,7 +78,7 @@ export async function tenderHistory(t: { source: string; number: string | null; 
       if (k === 1 && use[0].length < 5) break;
       // Слово ищем с начала слова (не «...ноутбук» внутри другого слова).
       const where = use.map((_, j) => `lower(replace(lot_name, 'ё', 'е')) ~ $${j + 2}`).join(' and ');
-      const rows = await sql.query(`select ${COLS} from results where ${OK} and number <> $1 and ${where} order by signed desc nulls last limit 80`,
+      const rows = await sql.query(`select ${COLS} from results where ${OK} and number <> $1 and ${where} and lower(lot_name) !~ '(услуг|ремонт|обслужив|интернет|связи|тест)' order by signed desc nulls last limit 80`,
         [t.number || '', ...use.map((w) => `(^|[^а-яa-z0-9])${w.replace(/[^а-яa-z0-9ңөү]/g, '')}`)]);
       deals = rows.map(toDeal);
       // Сравнимые по размеру (лимит от 1/5 до 5 раз от нашего лота) точнее говорят о скидке, чем мелкие закупки.
