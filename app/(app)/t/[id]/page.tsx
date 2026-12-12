@@ -38,6 +38,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   const idx = d.lots?.length && !guest ? await loadIndex(me.tg_id) : null;
   const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor(me.tg_id, [t.id]))[t.id]) : null;
   const hist = guest ? null : await tenderHistory({ source: t.source, number: t.number, org: t.org }, d.lots || []).catch(() => null);
+  const saved = match ? Object.fromEntries((await sql.query('select k, data from calc_state where owner = $1 and tender_id = $2', [me.tg_id, t.id])).map((r) => [r.k, r.data])) : {};
   const src = SOURCES[t.source];
   const left = daysLeft(t.deadline);
   const conds: [string, unknown][] = [
@@ -156,7 +157,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
           {!!d.lots?.length && !guest && (
             <section className="d-section">
               <h2>Сверка с прайсами</h2>
-              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} costs={idx!.s.costs} hints={hist?.lots} />
+              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} costs={idx!.s.costs} hints={hist?.lots} saved={saved} />
                 : <div className="note-box">Ваши прайсы ещё не загружены. Загрузите свои на странице <Link href="/prices">«Прайсы»</Link>.</div>}
             </section>
           )}

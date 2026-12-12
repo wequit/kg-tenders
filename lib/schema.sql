@@ -268,3 +268,12 @@ create table if not exists tender_orgs (
   org text not null,
   primary key (source, number)
 )
+;
+create table if not exists calc_state (
+  owner bigint not null,
+  tender_id text not null,
+  k text not null,                    -- лот («2») или его закрытая часть («2:part»)
+  data jsonb not null,                -- {bid, extra_fix, tax_pct}
+  at timestamptz not null default now(),
+  primary key (owner, tender_id, k)
+)
