@@ -7,16 +7,19 @@ import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
 import { breakdown, clean, type Costs } from '@/lib/costs';
 import type { LotHint } from '@/lib/history';
 import NumInput from '@/components/NumInput';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect, useRef } from 'react';
 
 const CostsCtx = createContext<Costs>(clean());
+export type SavedCalc = { bid: number; extra_fix: number; tax_pct: number };
+// Сохранённые расчёты этого тендера: ключ — лот («2») или его закрытая часть («2:part»).
+const SaveCtx = createContext<{ id: string; saved: Record<string, SavedCalc> }>({ id: '', saved: {} });
 
 const STATUS: Record<ItemMatch['status'], string> = {
   exact: 'Точное совпадение', spec: 'Подходит по характеристикам', pick: 'Выбрано вручную', possible: 'Возможные совпадения', none: 'Нет в прайсах', absent: 'Отмечено: нет у поставщиков',
 };
 
 // Сверка лотов с прайсами: себестоимость, подача с наценкой, прибыль; выбор совпадения вручную.
-export default function MatchPanel({ id, initial, catalog, costs, hints }: { id: string; initial: TenderResult; catalog: number; costs?: Costs; hints?: LotHint[] }) {
+export default function MatchPanel({ id, initial, catalog, costs, hints, saved = {} }: { id: string; initial: TenderResult; catalog: number; costs?: Costs; hints?: LotHint[]; saved?: Record<string, SavedCalc> }) {
   const [r, setR] = useState(initial);
   const [busy, setBusy] = useState(false);
   async function pick(lot: number, item: number, key: string | null) {
@@ -29,6 +32,7 @@ export default function MatchPanel({ id, initial, catalog, costs, hints }: { id:
   const f = r.flags;
   return (
     <CostsCtx.Provider value={clean(costs)}>
+    <SaveCtx.Provider value={{ id, saved }}>
     <div style={{ opacity: busy ? 0.6 : 1 }}>
       <div className="match-line" style={{ marginBottom: 12 }}>
         {r.profit > 0 && <span className="profit" title="Оценка при наценке из настроек — точнее в калькуляторе лота">Прибыль ≈{fmtMoney(r.profit)} сом</span>}
@@ -43,6 +47,7 @@ export default function MatchPanel({ id, initial, catalog, costs, hints }: { id:
       {r.lots.map((l) => <Lot key={l.lot} l={l} pick={pick} hint={hints?.find((h) => h.lot === l.lot)} />)}
       <button className="btn sm" onClick={() => exportCsv(id, r)}>Скачать расчёт в Excel (CSV)</button>
     </div>
+    </SaveCtx.Provider>
     </CostsCtx.Provider>
   );
 }
@@ -63,7 +68,7 @@ function Lot({ l, pick, hint }: { l: LotResult; pick: (lot: number, item: number
             {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
             <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
           </div>
-          <Calc cost={cost} limit={l.limit} markup={l.bids[0]?.markup ?? 0.1} hint={hint} />
+          <Calc skey={String(l.lot)} cost={cost} limit={l.limit} markup={l.bids[0]?.markup ?? 0.1} hint={hint} />
         </>
       ) : l.covered > 0 ? <Part l={l} /> : <p className="muted small">Ни одна позиция лота пока не закрыта прайсами. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
       {!!l.items.length && (
@@ -90,7 +95,7 @@ function Part({ l }: { l: LotResult }) {
         <div><span>Докупить на стороне</span><b>{l.total - l.covered} поз.</b>
           <small className="muted">{l.rest_est != null ? `≈${fmtMoney(l.rest_est)} по ценам заказчика` : l.rest_budget != null ? `в лимите остаётся ${fmtMoney(l.rest_budget)}` : 'цены позиций не указаны'}</small></div>
       </div>
-      <Calc cost={l.part_cost} limit={l.part_limit ?? (l.limit != null ? l.limit - (l.rest_est ?? 0) : null)} markup={l.bids[0]?.markup ?? 0.1}
+      <Calc skey={`${l.lot}:part`} cost={l.part_cost} limit={l.part_limit ?? (l.limit != null ? l.limit - (l.rest_est ?? 0) : null)} markup={l.bids[0]?.markup ?? 0.1}
         label={l.part_limit != null ? 'доля лимита на закрытые позиции' : l.rest_est != null ? 'лимит за вычетом недостающих' : 'лимит лота'} />
       {!!l.rest_items.length && <p className="small muted" style={{ margin: '6px 0 0' }}>Нет в прайсах — докупить: {l.rest_items.join('; ')}{l.total - l.covered > l.rest_items.length ? '…' : ''}</p>}
     </div>
@@ -119,11 +124,27 @@ function exportCsv(id: string, r: TenderResult) {
 
 // Калькулятор подачи: наценка ↔ цена подачи; чистая прибыль = подача − закупка − доп. расходы − налог.
 // Доп. расходы и налог берутся из настроек, для этого лота их можно поменять (не сохраняется).
-function Calc({ cost, limit, markup, label, hint }: { cost: number; limit: number | null; markup: number; label?: string; hint?: LotHint }) {
+function Calc({ skey, cost, limit, markup, label, hint }: { skey: string; cost: number; limit: number | null; markup: number; label?: string; hint?: LotHint }) {
   const base = useContext(CostsCtx);
-  const [c, setC] = useState<Costs>(base);
-  const [pct, setPct] = useState(String(Math.round(markup * 1000) / 10));
-  const [bid, setBid] = useState(String(Math.round(cost * (1 + markup))));
+  const { id, saved } = useContext(SaveCtx);
+  const sv = saved[skey];
+  const [c, setC] = useState<Costs>(sv ? { extra_fix: sv.extra_fix, tax_pct: sv.tax_pct } : base);
+  const [bid, setBid] = useState(String(sv?.bid || Math.round(cost * (1 + markup))));
+  const [pct, setPct] = useState(String(sv?.bid && cost > 0 ? Math.round(((sv.bid / cost) - 1) * 1000) / 10 : Math.round(markup * 1000) / 10));
+  const [state, setState] = useState<'' | 'saving' | 'saved'>(sv ? 'saved' : '');
+  // Сохраняем расчёт через полсекунды после последнего изменения.
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    if (!id) return;
+    setState('saving');
+    const t = setTimeout(async () => {
+      const r = await fetch('/api/calc', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id, k: skey, data: { bid: Number(bid) || 0, extra_fix: c.extra_fix, tax_pct: c.tax_pct } }) }).catch(() => null);
+      setState(r?.ok ? 'saved' : '');
+    }, 600);
+    return () => clearTimeout(t);
+  }, [bid, c.extra_fix, c.tax_pct]); // eslint-disable-line react-hooks/exhaustive-deps
   const b = Number(bid.replace(/\s/g, '')) || 0;
   const x = breakdown(b, cost, c);
   const over = limit != null && b > limit;
@@ -140,6 +161,12 @@ function Calc({ cost, limit, markup, label, hint }: { cost: number; limit: numbe
         <div><span>Чистая прибыль</span><b className={x.net > 0 && !over ? 'good' : 'bad'}>{fmtMoney(x.net)}</b>
           {limit != null && <small className={over ? 'bad' : 'muted'}>{over ? `выше лимита${label ? ` (${label})` : ''} на ${fmtMoney(b - limit)}` : `до лимита ${fmtMoney(limit - b)}`}</small>}</div>
       </div>
+      {state && <div className="calc-hint">{state === 'saving' ? 'Сохраняю…' : 'Расчёт сохранён'}
+        {state === 'saved' && <> · <button className="link small" onClick={async () => {
+          await fetch('/api/calc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, k: skey, data: null }) });
+          first.current = c.extra_fix !== base.extra_fix || c.tax_pct !== base.tax_pct || bid !== String(Math.round(cost * (1 + markup)));
+          setC(base); fromPct(String(Math.round(markup * 1000) / 10)); setState('');
+        }}>Сбросить</button></>}</div>}
       {hint?.bid != null && hint.stats && (
         <div className="calc-hint">
           Победители похожих лотов снижали цену на ~{Math.round(hint.stats.median * 100)}% от лимита ({hint.stats.n} договоров).
