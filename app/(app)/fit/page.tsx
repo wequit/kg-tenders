@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { memberUser } from '@/lib/auth';
+import { sql } from '@/lib/db';
 import { loadFit } from '@/lib/fitdata';
 import { FIT } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
@@ -17,7 +18,8 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
   const me = await memberUser();
   if (!me) redirect('/login');
   const { tab = 'fit' } = await searchParams;
-  const all = await loadFit();
+  const all = await loadFit(me.tg_id);
+  const [{ n: catalog }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [me.tg_id]);
   const count = (k: string) => all.filter((t) => t.kind === k).length;
   const list = all.filter((t) => t.kind === tab)
     .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0, b.profit_part || 0) - Math.max(a.profit || 0, a.profit_est || 0, a.profit_part || 0) || (b.amount || 0) - (a.amount || 0));
@@ -26,7 +28,8 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
     <>
       <div className="pg">
         <h1>Подходящие тендеры</h1>
-        <p className="muted" style={{ margin: 0 }}>Открытые тендеры на товары, сверенные с прайсами поставщиков. Порядок: сначала самые прибыльные.</p>
+        <p className="muted" style={{ margin: 0 }}>Открытые тендеры на товары, сверенные с вашими прайсами. Порядок: сначала самые прибыльные.</p>
+        {!catalog && <div className="note-box">У вас ещё нет своих прайсов, поэтому сверять не с чем. Загрузите их на странице <Link href="/prices">«Прайсы»</Link> — сверка, прибыль и уведомления будут по вашим ценам.</div>}
         <div className="tabs">
           {TABS.map((k) => (
             <Link key={k} href={`/fit?tab=${k}`} className={`tab ${tab === k ? 'on' : ''}`} title={HINT(k)}><b>{count(k)}</b><span>{NAME(k)}</span></Link>

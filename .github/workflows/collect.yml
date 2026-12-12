@@ -32,10 +32,14 @@ jobs:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
-      - name: Сверка с прайсами и уведомления в Telegram
+      - name: Сверка с прайсами каждого пользователя и уведомления в Telegram
         if: always()
         run: |
-          curl -sS -m 120 -X POST "$SITE_URL/api/match" -H "Authorization: Bearer $INGEST_TOKEN" -w '\nHTTP %{http_code}\n'
+          # Прайсы у каждого свои: берём список тех, у кого они есть, и пересчитываем по одному.
+          owners=$(curl -sS -m 60 -X POST "$SITE_URL/api/match" -H "Authorization: Bearer $INGEST_TOKEN" | jq -r '.owners[]?')
+          for o in $owners; do
+            curl -sS -m 120 -X POST "$SITE_URL/api/match?owner=$o" -H "Authorization: Bearer $INGEST_TOKEN" -w '\nHTTP %{http_code}\n' || true
+          done
         env:
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}

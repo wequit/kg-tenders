@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
-import { memberOrKey } from '@/lib/access';
+import { ownerOf } from '@/lib/access';
 import { loadIndex, picksFor } from '@/lib/matchrun';
 import { computeTender, type TDetails } from '@/lib/match';
 
@@ -12,10 +12,11 @@ export const dynamic = 'force-dynamic';
 //   min_profit — порог прибыли (по умолчанию из настроек), est=0 — только точные/выбранные совпадения,
 //   days — минимум дней до подачи, all=1 — и отклонённые командой.
 export async function GET(req: NextRequest) {
-  if (!(await memberOrKey(req))) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  const owner = await ownerOf(req);
+  if (!owner) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const p = req.nextUrl.searchParams;
-  const idx = await loadIndex();
+  const idx = await loadIndex(owner);
   const s = idx.s;
   const min = p.has('min_profit') ? Number(p.get('min_profit')) : s.minProfit;
   const est = p.get('est') !== '0';
@@ -24,11 +25,11 @@ export async function GET(req: NextRequest) {
   const rows = await sql.query(
     `select t.id, t.source, t.number, t.title, t.org, t.region, t.amount::float8 as amount, t.deadline, t.url, t.details,
             coalesce(k.status, 'new') as status, k.assignee
-     from matches m join tenders t on t.id = m.tender_id left join marks k on k.tender_id = t.id
-     where t.deadline > now() + make_interval(days => $2) and ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} >= $1
+     from pmatches m join tenders t on t.id = m.tender_id left join marks k on k.tender_id = t.id
+     where m.owner = $4 and t.deadline > now() + make_interval(days => $2) and ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} >= $1
        ${p.get('all') === '1' ? '' : "and coalesce(k.status, 'new') <> 'reject'"}
-     order by ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} desc limit $3`, [min, days, limit]);
-  const picks = await picksFor(rows.map((r) => r.id));
+     order by ${est ? 'greatest(m.profit, m.profit_est, coalesce(m.profit_part, 0))' : 'm.profit'} desc limit $3`, [min, days, limit, owner]);
+  const picks = await picksFor(owner, rows.map((r) => r.id));
   const site = req.nextUrl.origin;
   const tenders = rows.map((t) => {
     const r = computeTender(idx, t.details as TDetails, t.deadline, picks[t.id]);

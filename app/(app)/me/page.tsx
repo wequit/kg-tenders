@@ -20,17 +20,17 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const q = async (where: string) => (await sql.query(
     `select t.id, t.title, t.org, t.amount::float8 as amount, t.deadline, k.status, k.assignee, k.updated_at,
             m.profit::float8 as profit, m.profit_est::float8 as profit_est
-     from marks k join tenders t on t.id = k.tender_id left join matches m on m.tender_id = t.id
-     where ${where} order by t.deadline < now(), t.deadline`, [me.name])) as Row[];
+     from marks k join tenders t on t.id = k.tender_id left join pmatches m on m.owner = $2 and m.tender_id = t.id
+     where ${where} order by t.deadline < now(), t.deadline`, [me.name, me.tg_id])) as Row[];
   const mine = await q('k.assignee = $1');
   const watching = await q(`k.updated_by = $1 and (k.assignee is null or k.assignee <> $1) and k.status in ('watch', 'take')`);
   const favs = (await sql.query(
     `select t.id, t.title, t.org, t.amount::float8 as amount, t.deadline, coalesce(k.status, 'new') as status, k.assignee, f.at as updated_at,
             m.profit::float8 as profit, m.profit_est::float8 as profit_est
-     from favorites f join tenders t on t.id = f.tender_id left join marks k on k.tender_id = t.id left join matches m on m.tender_id = t.id
+     from favorites f join tenders t on t.id = f.tender_id left join marks k on k.tender_id = t.id left join pmatches m on m.owner = $1 and m.tender_id = t.id
      where f.tg_id = $1 order by t.deadline < now(), t.deadline`, [me.tg_id])) as Row[];
   const [prefs] = await sql.query('select notify, min_profit::float8 as min_profit from user_prefs where tg_id = $1', [me.tg_id]);
-  const s = await getSettings();
+  const s = await getSettings(me.tg_id);
   const open = mine.filter((t) => Date.parse(t.deadline) > Date.now());
   const potential = open.filter((t) => t.status !== 'reject').reduce((a, t) => a + Math.max(t.profit || 0, t.profit_est || 0), 0);
 

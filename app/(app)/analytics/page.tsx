@@ -5,7 +5,7 @@ import { memberUser } from '@/lib/auth';
 import { loadFit } from '@/lib/fitdata';
 import { FIT } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
-import { fmtMoney } from '@/lib/fmt';
+import { fmtMoney, fmtBig } from '@/lib/fmt';
 import { sql } from '@/lib/db';
 import { OKGZ, SOURCES } from '@/lib/dict';
 
@@ -21,8 +21,8 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   if (!me) redirect('/login');
   const { scope = 'all' } = await searchParams;
   const market = await memo(`market:${scope}`, 120e3, () => marketData(scope === 'profile'));
-  const [{ n: catalog }] = await sql.query('select count(*)::int as n from catalog');
-  const all = await loadFit();
+  const [{ n: catalog }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [me.tg_id]);
+  const all = await loadFit(me.tg_id);
   const good = all.filter((t) => t.kind === 'fit' || t.kind === 'maybe');
   const pr = (t: (typeof all)[number]) => Math.max(t.profit || 0, t.profit_est || 0);
   const total = good.reduce((a, t) => a + pr(t), 0);
@@ -77,7 +77,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         <h2 className="sec">Рынок</h2>
         <div className="tiles">
           <div className="tile"><b>{market.count.toLocaleString('ru-RU')}</b><span>открытых тендеров</span></div>
-          <div className="tile"><b>{fmtMoney(market.sum / 1e6)} млн</b><span>общая сумма, сом</span></div>
+          <div className="tile"><b>{fmtBig(market.sum)}</b><span>общая сумма, сом</span></div>
           <div className="tile"><b>{market.week}</b><span>новых за 7 дней</span></div>
           <div className="tile"><b>{market.count ? fmtMoney(market.sum / market.count) : '—'}</b><span>средняя сумма, сом</span></div>
         </div>
