@@ -12,15 +12,17 @@ export type Params = Partial<{
   va: number;       // мощность ИБП/стабилизатора, ВА
   ports: number;    // порты коммутатора
   mp: number;       // мегапиксели камеры
+  mah: number;      // ёмкость аккумулятора, мА·ч
+  android: number;  // версия Android
   a3: 1;            // формат A3
   color: 1;         // цветная печать
 }>;
 
 const NAMES: Record<keyof Params, string> = {
   cpu: 'процессор', ram: 'ОЗУ', disk: 'накопитель', diag: 'диагональ', res: 'разрешение', hz: 'частота', ppm: 'скорость печати',
-  pages: 'ресурс', va: 'мощность', ports: 'порты', mp: 'мегапиксели', a3: 'формат A3', color: 'цветная печать',
+  pages: 'ресурс', va: 'мощность', ports: 'порты', mp: 'мегапиксели', mah: 'аккумулятор', android: 'Android', a3: 'формат A3', color: 'цветная печать',
 };
-const UNIT: Partial<Record<keyof Params, string>> = { ram: ' ГБ', disk: ' ГБ', diag: '"', hz: ' Гц', ppm: ' стр/мин', pages: ' стр', va: ' ВА', mp: ' Мп' };
+const UNIT: Partial<Record<keyof Params, string>> = { ram: ' ГБ', disk: ' ГБ', diag: '"', hz: ' Гц', ppm: ' стр/мин', pages: ' стр', va: ' ВА', mp: ' Мп', mah: ' мА·ч' };
 export const paramLabel = (k: keyof Params, v: number) =>
   k === 'cpu' ? `${NAMES.cpu} ${v === 1 ? 'начальный' : `класса ${v}`}` : k === 'a3' || k === 'color' ? NAMES[k] : k === 'res' ? `${NAMES.res} ${v}px` : `${NAMES[k]} ${v}${UNIT[k] || ''}`;
 
@@ -38,14 +40,16 @@ export function extractParams(raw: string): Params {
   else if (/celeron|pentium|athlon|\bn\d{3,4}\b|intel\s*n\d/.test(t)) p.cpu = 1;
 
   // ОЗУ: «ОЗУ 16 ГБ», «оперативная память не менее 8 Gb», «16G D4», «8GB DDR4»
-  if ((m = t.match(/(?:озу|оперативн[а-я]*(?:\s+памят[а-я]*)?|\bram\b)[^\d]{0,30}(\d{1,3})\s*(?:gb|гб|g\b)/)) ||
-      (m = t.match(/(?<![a-z\d.])(\d{1,3})\s*(?:gb|гб|g)\s*(?:ddr|d[345]\b|lpddr|ram)/)) || (m = t.match(/\bddr[345]x?\s*(\d{1,3})\s*(?:gb|гб)/)) ||
+  // «4GB RAM 128GB ROM»: сначала «N GB RAM», иначе «RAM 128GB» приняли бы за ОЗУ 128 ГБ.
+  if ((m = t.match(/(?<![a-z\d.])(\d{1,3})\s*(?:gb|гб|g)\s*(?:ddr|d[345]\b|lpddr|ram)/)) ||
+      (m = t.match(/(?:озу|оперативн[а-я]*(?:\s+памят[а-я]*)?|\bram\b)[^\d]{0,30}(\d{1,3})\s*(?:gb|гб|g\b)(?!\s*(?:rom|emmc|ufs|встроен))/)) ||
+      (m = t.match(/\bddr[345]x?\s*(\d{1,3})\s*(?:gb|гб)/)) ||
       (m = t.match(/[\/,]\s*(\d{1,2})\s*gb?\s*[\/,]/)))
     { const v = num(m[1]); if (v >= 2 && v <= 128) p.ram = v; }
 
   // Накопитель: «SSD 512 ГБ», «512G PCIE», «1TB SSD», «накопитель не менее 256 Гб»
-  if ((m = t.match(/(?:ssd|nvme|pcie|m\.2|накопител[а-я]*|жестк[а-я]* диск[а-я]*|hdd)[^\d]{0,30}(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)(?![a-zа-я])/)) ||
-      (m = t.match(/(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)b?\s*(?:ssd|nvme|pcie|m\.2|hdd|emmc)/)))
+  if ((m = t.match(/(?:ssd|nvme|pcie|m\.2|накопител[а-я]*|жестк[а-я]* диск[а-я]*|hdd|встроенн[а-я]* памят[а-я]*)[^\d]{0,30}(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)(?![a-zа-я])/)) ||
+      (m = t.match(/(?<![a-z\d.])(\d{1,4})\s*(gb|гб|g|tb|тб|t)b?\s*(?:ssd|nvme|pcie|m\.2|hdd|emmc|rom|ufs)/)))
     { const v = gb(m[1], m[2]); if (v >= 32) p.disk = v; }
 
   // Диагональ: 23.8", 27 дюймов, «/14 FHD», «диагональ не менее 65»
@@ -74,6 +78,10 @@ export function extractParams(raw: string): Params {
 
   if ((m = t.match(/(\d{1,2})\s*(?:-\s*)?(?:порт[а-я]*|port[s]?|x\s*rj-?45)/))) { const v = +m[1]; if (v >= 4 && v <= 52) p.ports = v; }
   if ((m = t.match(/(\d{1,2}(?:\.\d)?)\s*(?:мп|mp|мегапиксел)/))) { const v = num(m[1]); if (v >= 1 && v <= 50) p.mp = v; }
+  // Аккумулятор: «8300mAh», «аккумулятор не менее 8000 мАч»
+  if ((m = t.match(/(\d[\d\s]{2,6})\s*(?:mah|мач|ма·ч|ма\*ч)/))) { const v = +m[1].replace(/\s/g, ''); if (v >= 500 && v <= 60000) p.mah = v; }
+  // Версия Android: «Android 14», «Android не ниже 14»
+  if ((m = t.match(/android[^\d]{0,15}(\d{1,2})(?![\d.])/))) { const v = +m[1]; if (v >= 5 && v <= 30) p.android = v; }
   if (/\ba3\b|а3/.test(t)) p.a3 = 1;
   if (/цветн|\bcolou?r\b|полноцвет/.test(t) && !/черно-бел|монохром|mono/.test(t)) p.color = 1;
   return p;
