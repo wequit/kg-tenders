@@ -102,6 +102,8 @@ function exportCsv(id: string, r: TenderResult) {
     rows.push([l.number || `Лот ${l.lot + 1}`, it.text.slice(0, 300), String(it.qty), it.unit || '', it.limit != null ? String(Math.round(it.limit)) : '',
       it.chosen ? STATUS[it.status] : it.status === 'possible' ? 'похожее, проверить' : 'докупить на стороне',
       c?.supplier || '', c?.name || '', c ? String(c.som) : '', c ? String(Math.round(c.som * it.qty)) : '']);
+    for (const k of it.kit || []) rows.push(['', `  — ${k.part}: ${k.text.slice(0, 200)}`, String(it.qty), '', '', k.c ? 'часть сборки' : 'докупить на стороне',
+      k.c?.supplier || '', k.c?.name || '', k.c ? String(k.c.som) : '', k.c ? String(Math.round(k.c.som * it.qty)) : '']);
   }
   const csv = '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n');
   const a = document.createElement('a');
@@ -153,6 +155,18 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
           {it.strict_model && <span className="flag warm" title="В ТЗ указана конкретная модель без «или эквивалент» — замену могут не принять">Модель без эквивалента</span>}
           {!it.chosen && <span className="flag warm">{it.status === 'possible' ? 'Подтвердить похожее или докупить на стороне' : 'Нет в прайсах — докупить на стороне'}</span>}
         </div>
+        {!!it.kit?.length && (
+          <div className="kit small">
+            <div className="muted">Сборка по частям — на 1 {it.unit || 'шт'}: {fmtMoney(it.kit.reduce((a, k) => a + (k.c?.som || 0), 0))}{it.kit.some((k) => !k.c) ? ' без недостающих частей' : ''}</div>
+            {it.kit.map((k, i) => (
+              <div key={i} className="kit-row">
+                <b>{k.part}</b>
+                {k.c ? <span>{k.c.supplier} · {k.c.name.slice(0, 80)}</span> : <span className="hot-text">нет в прайсах — докупить ({k.text.slice(0, 60)})</span>}
+                <span className="nowrap">{k.c ? fmtMoney(k.c.som) : '—'}</span>
+              </div>
+            ))}
+          </div>
+        )}
         {it.tz_excerpt && <details className="small muted"><summary>Из файла ТЗ</summary><div style={{ whiteSpace: 'pre-wrap' }}>{it.tz_excerpt}</div></details>}</td>
       <td className="nowrap">{it.qty} {it.unit}</td>
       <td className="nowrap">{it.limit != null ? fmtMoney(it.limit) : '—'}</td>

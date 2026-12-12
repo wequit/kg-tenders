@@ -453,3 +453,8 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .tile { border-radius: var(--r-lg); }
 .tab { border: 1px solid var(--line); }
 @media (max-width: 900px) { .hdr { padding: 0 12px; height: 50px; } .stats { padding: 14px 12px 4px; } .app > .topbar { padding: 12px 12px 0; } }
+
+/* Сборка ПК по частям в строке позиции */
+.kit { margin-top: 6px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; display: grid; gap: 3px; }
+.kit-row { display: grid; grid-template-columns: 130px 1fr auto; gap: 8px; align-items: baseline; }
+.kit-row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
