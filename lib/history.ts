@@ -9,7 +9,7 @@ export type History = { org: { deals: Deal[]; stats: Stats | null; total: number
 
 const STOP = new Set(['приобретен', 'приобрет', 'закупк', 'закуп', 'товар', 'поставк', 'постав', 'нужд', 'для', 'лот', 'услуг', 'работ', 'материал',
   'предмет', 'издел', 'прочих', 'прочи', 'разн', 'всех', 'нужн', 'года', 'год', 'кабинет', 'школ', 'учрежден', 'отдел', 'управлен', 'район', 'аймак', 'айыл',
-  'алуу', 'сатып', 'үчүн', 'жана', 'приобретение', 'закупка', 'покупк', 'обеспечен', 'оборудован']);
+  'алуу', 'сатып', 'принадлежност', 'техник', 'издели', 'расходн', 'комплект', 'инвентар', 'хозяйствен', 'шрифт', 'үчүн', 'жана', 'приобретение', 'закупка', 'покупк', 'обеспечен', 'оборудован']);
 
 function terms(text: string): string[] {
   const words = norm(text).replace(/[^a-zа-я0-9ңөү\s-]/g, ' ').split(/[\s-]+/).filter((w) => w.length >= 3);
@@ -63,8 +63,13 @@ export async function tenderHistory(t: { source: string; number: string | null; 
 
   const out = await Promise.all(lots.slice(0, 8).map(async (l, i): Promise<LotHint> => {
     const item = l.items?.[0];
-    const text = [l.name, item?.okgz?.split(' : ')[1]].filter(Boolean).join(' ');
-    const ts = terms(text).sort((a, b) => b.length - a.length).slice(0, 3);
+    // Сначала слова из названия лота, потом из названия ОКГЗ; однокоренные («принтер» и «принтерн») — один раз, по короткому.
+    const ts: string[] = [];
+    for (const w of [...terms(l.name || ''), ...terms(item?.okgz?.split(' : ')[1] || '')]) {
+      const j = ts.findIndex((x) => x.startsWith(w) || w.startsWith(x));
+      if (j < 0) ts.push(w); else if (w.length < ts[j].length) ts[j] = w;
+    }
+    ts.splice(3);
     let deals: Deal[] = [];
     let used: string[] = [];
     // Сначала все значимые слова, потом меньше — пока не наберётся хотя бы 3 договора.
