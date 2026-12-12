@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
 import { getSettings, saveSettings, recompute } from '@/lib/matchrun';
+import { loadFit } from '@/lib/fitdata';
 
 
 export const maxDuration = 60;
@@ -17,7 +18,9 @@ export async function GET() {
   const [{ n }] = await sql.query('select count(*)::int as n from catalog');
   const [m] = await sql.query(
     `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from matches`);
-  return NextResponse.json({ files, settings, catalog: n, matches: m });
+  const fit: Record<string, number> = {};
+  for (const t of await loadFit()) fit[t.kind] = (fit[t.kind] || 0) + 1;
+  return NextResponse.json({ files, settings, catalog: n, matches: m, fit });
 }
 
 type Row = { supplier: string; city: string; lead_days: number; category: string; name: string; code: string; brand: string;

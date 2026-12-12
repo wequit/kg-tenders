@@ -27,7 +27,7 @@ const DEFAULT: Filters = {
 const profitOf = (t: Tender, est: boolean) => Math.max(t.profit || 0, est ? t.profit_est || 0 : 0);
 const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'], ['500 тыс.–2 млн', '500000', '2000000'], ['2–10 млн', '2000000', '10000000'], ['от 10 млн', '10000000', '']];
 
-export default function Board({ user, isAdmin }: { user: string; isAdmin: boolean }) {
+export default function Board({ user }: { user: string }) {
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
   const [loading, setLoading] = useState(true);
@@ -119,18 +119,11 @@ export default function Board({ user, isAdmin }: { user: string; isAdmin: boolea
   return (
     <div className="app">
       <header className="topbar">
-        <a href="/" className="logo"><span className="logo-mark">T</span>Taptym</a>
         <div className="search">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
           <input placeholder="Поиск по названию, лотам, товарам, заказчику, номеру…" value={f.q} onChange={(e) => set('q', e.target.value)} />
           {f.q && <button className="x" onClick={() => set('q', '')}>×</button>}
         </div>
-        <nav className="me">
-          <a href="/prices">Прайсы</a>
-          {isAdmin && <a href="/team">Команда</a>}
-          <span className="avatar" title={user}>{user.slice(0, 1).toUpperCase()}</span>
-          <form method="post" action="/api/logout"><button className="link">Выйти</button></form>
-        </nav>
       </header>
 
       <section className="stats">
