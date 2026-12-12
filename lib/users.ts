@@ -15,10 +15,11 @@ export function checkPassword(p: string, stored: string | null) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 // Пользователи без Telegram получают отрицательный id (у Telegram id всегда положительный).
-export async function createUser(u: { name: string; email?: string | null; google_sub?: string | null; pass_hash?: string | null }) {
+// trusted — сразу участник без подтверждения админом (вход через Google).
+export async function createUser(u: { name: string; email?: string | null; google_sub?: string | null; pass_hash?: string | null; trusted?: boolean }) {
   const [row] = await sql.query(
     `insert into users (tg_id, name, email, google_sub, pass_hash, role, last_login)
-     values (-nextval('user_ids'), $1, $2, $3, $4, ${NEW_ROLE}, now()) returning tg_id::text, role`,
+     values (-nextval('user_ids'), $1, $2, $3, $4, ${u.trusted ? "case when exists (select 1 from users) then 'member' else 'admin' end" : NEW_ROLE}, now()) returning tg_id::text, role`,
     [u.name, u.email ?? null, u.google_sub ?? null, u.pass_hash ?? null]);
   return row as { tg_id: string; role: string };
 }

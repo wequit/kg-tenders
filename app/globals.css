@@ -488,3 +488,34 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .legal h2 { margin: 24px 0 6px; font-size: 18px; }
 .legal ul { padding-left: 20px; }
 .legal-links { margin: 0; }
+
+/* Страница входа */
+.auth { min-height: 100vh; display: grid; grid-template-rows: auto 1fr auto; gap: 16px; padding: 16px 20px;
+  background: radial-gradient(900px 500px at 0% -10%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(800px 480px at 110% 110%, color-mix(in srgb, var(--accent-2) 12%, transparent), transparent 70%), var(--bg); }
+.auth-top { display: flex; align-items: center; justify-content: space-between; max-width: 1100px; width: 100%; margin: 0 auto; }
+.auth-card { align-self: center; justify-self: center; width: 100%; max-width: 400px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 20px; box-shadow: var(--shadow); padding: 30px 28px; display: grid; gap: 14px; }
+.auth-card h1 { margin: 0; font-size: 24px; letter-spacing: -.4px; }
+.auth-card > p { margin: -8px 0 4px; }
+.auth-err { margin: 0; padding: 9px 12px; border-radius: 10px; background: color-mix(in srgb, var(--hot) 12%, transparent); color: var(--hot); font-size: 13px; }
+.auth-btns { display: grid; gap: 10px; }
+.auth-btns .tgbox { display: grid; gap: 8px; justify-items: stretch; }
+.auth-btns .tgbox p { margin: 0; }
+.auth-btn { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; height: 44px; padding: 0 16px; border-radius: 12px;
+  font-size: 15px; font-weight: 600; cursor: pointer; border: 1px solid transparent; text-decoration: none; transition: .15s; }
+.auth-btn:hover { text-decoration: none; filter: brightness(1.04); transform: translateY(-1px); }
+.auth-btn.tg { background: #2aabee; color: #fff; box-shadow: 0 6px 16px rgba(42, 171, 238, .3); }
+.auth-btn.google { background: var(--panel); color: var(--text); border-color: var(--line2); }
+.auth-btn.google:hover { border-color: var(--accent); }
+.auth-btn.primary { background: var(--grad, var(--accent)); color: #fff; }
+.auth-btn.ghost { background: transparent; color: var(--accent); border-color: var(--line2); height: 40px; font-size: 14px; }
+.auth .or { margin: 2px 0; }
+.auth-tabs { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--neutral-bg, var(--bg)); border: 1px solid var(--line); }
+.auth-tabs button { height: 34px; border: 0; border-radius: 9px; background: none; color: var(--muted); font-weight: 600; font-size: 14px; cursor: pointer; }
+.auth-tabs button.on { background: var(--panel); color: var(--text); box-shadow: var(--shadow); }
+.auth .email-form { gap: 10px; }
+.auth .email-form input { height: 44px; border-radius: 12px; border-color: var(--line2); background: var(--bg); }
+.auth .email-form input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+.auth-guest { display: grid; gap: 6px; justify-items: center; padding-top: 6px; border-top: 1px dashed var(--line); }
+.auth-foot { text-align: center; display: grid; gap: 4px; justify-items: center; padding-bottom: 6px; }
