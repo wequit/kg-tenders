@@ -1,10 +1,10 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { memberUser } from '@/lib/auth';
 import { loadFit } from '@/lib/fitdata';
 import { FIT } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
-import Shell from '../Shell';
 
 export const dynamic = 'force-dynamic';
 
@@ -23,13 +23,13 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
     .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0, b.profit_part || 0) - Math.max(a.profit || 0, a.profit_est || 0, a.profit_part || 0) || (b.amount || 0) - (a.amount || 0));
   const shown = list.slice(0, 300);
   return (
-    <Shell user={me.name} isAdmin={me.role === 'admin'}>
+    <>
       <div className="pg">
         <h1>Подходящие тендеры</h1>
         <p className="muted" style={{ margin: 0 }}>Открытые тендеры на товары, сверенные с прайсами поставщиков. Порядок: сначала самые прибыльные.</p>
         <div className="tabs">
           {TABS.map((k) => (
-            <a key={k} href={`/fit?tab=${k}`} className={`tab ${tab === k ? 'on' : ''}`} title={HINT(k)}><b>{count(k)}</b><span>{NAME(k)}</span></a>
+            <Link key={k} href={`/fit?tab=${k}`} className={`tab ${tab === k ? 'on' : ''}`} title={HINT(k)}><b>{count(k)}</b><span>{NAME(k)}</span></Link>
           ))}
         </div>
         <section className="panel">
@@ -45,7 +45,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                   const risks = [f.gopp_urgent && 'ГОПП деньгами, мало дней', f.sample && 'образец', f.experience && (f.exp_ok ? `опыт ок (${f.exp_ok})` : 'опыт')].filter(Boolean).join(', ');
                   return (
                     <tr key={t.id}>
-                      <td><a className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</a><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
+                      <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
                       <td className="nowrap">{fmtMoney(t.amount)}</td>
                       <td className="nowrap" title={fmtDate(t.deadline)}><span className={d < 2 ? 'hot-text' : ''}>{leftLabel(d)}</span></td>
                       <td>{t.reason}</td>
@@ -59,6 +59,6 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
           )}
         </section>
       </div>
-    </Shell>
+    </>
   );
 }

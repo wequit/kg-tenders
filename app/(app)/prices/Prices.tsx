@@ -1,10 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { fmtDateLong, fmtMoney } from '@/lib/fmt';
 import type { Settings } from '@/lib/match';
 import { FIT } from '@/lib/fit';
-import { Sk } from '../Skeleton';
+import { Sk } from '@/components/Skeleton';
 
 type File = { supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
 type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
@@ -83,9 +84,9 @@ export default function Prices() {
           <>
             <div className="tabs">
               {(['fit', 'maybe', 'partial', 'over', 'few', 'none', 'empty', 'nodata'] as const).map((k) => (
-                <a key={k} className="tab" href={`/fit?tab=${k}`} title={k === 'nodata' ? 'Подробности по тендеру ещё не собраны' : FIT[k].hint}>
+                <Link key={k} className="tab" href={`/fit?tab=${k}`} title={k === 'nodata' ? 'Подробности по тендеру ещё не собраны' : FIT[k].hint}>
                   <b>{info.fit[k] || 0}</b><span>{k === 'nodata' ? 'Нет данных' : FIT[k].name}</span>
-                </a>
+                </Link>
               ))}
             </div>
             <p className="muted small" style={{ margin: 0 }}>

@@ -1,4 +1,5 @@
 // Сверка с базой: каталог, настройки, пересчёт всех открытых тендеров, уведомления в Telegram.
+import { memo, clearMemo } from './memo';
 import { sql, ensureSchema } from './db';
 import { tgSend } from './users';
 import { fmtMoney, fmtDate } from './fmt';
@@ -14,7 +15,9 @@ export async function saveSettings(v: Settings) {
   await sql.query("insert into settings (k, v) values ('match', $1) on conflict (k) do update set v = $1", [JSON.stringify(v)]);
 }
 
-export async function loadIndex(s?: Settings): Promise<Index> {
+// Каталог с индексом держим в памяти 5 минут: страница тендера открывается без повторной загрузки 5 тыс. позиций.
+export function loadIndex(s?: Settings): Promise<Index> { return s ? loadIndexNow(s) : memo('idx', 300e3, () => loadIndexNow()); }
+async function loadIndexNow(s?: Settings): Promise<Index> {
   await ensureSchema();
   const settings = s || (await getSettings());
   const rows = await sql.query(
@@ -33,6 +36,7 @@ export async function picksFor(ids: string[]) {
 // Пересчитать все открытые тендеры с подробностями (или только указанные).
 export async function recompute(opts: { ids?: string[]; origin?: string } = {}) {
   const t0 = Date.now();
+  clearMemo();   // прайсы, настройки или подробности поменялись — кеши списков и каталога устарели
   const idx = await loadIndex();
   if (!idx.items.length) return { tenders: 0, catalog: 0, notified: 0, ms: Date.now() - t0 };
   let done = 0, lastId = '';

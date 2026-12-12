@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
+import { clearMemo } from '@/lib/memo';
 
 const STATUSES = ['new', 'watch', 'take', 'submitted', 'reject'];
 
@@ -23,5 +24,6 @@ export async function POST(req: NextRequest) {
      returning status, assignee, note, updated_by, updated_at`,
     [id, status ?? null, assignee ?? null, note ?? null, user, assignee !== undefined, note !== undefined],
   );
+  clearMemo('tenders'); clearMemo('fit');
   return NextResponse.json(row);
 }

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
+import { memo } from '@/lib/memo';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,7 +12,8 @@ export async function GET() {
   if (!(await memberUser())) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const t1 = Date.now();
-  const [tenders, runs, [st]] = await Promise.all([sql.query(
+  // 20 секунд держим готовый список в памяти: переходы туда-обратно не дёргают базу.
+  const [tenders, runs, [st]] = await memo('tenders', 20e3, () => Promise.all([sql.query(
     `select t.id, t.source, t.number, t.title, t.org, t.kind, t.method, t.category, t.region, t.amount::float8 as amount,
             t.published_at, t.deadline, t.first_seen,
             array(select distinct left(c, 2) from unnest(t.okgz) c) as okgz,
@@ -32,7 +34,7 @@ export async function GET() {
     // Последний результат по каждому порталу.
     sql.query('select at, report from runs order by id desc limit 50'),
     sql.query("select v from settings where k = 'match'"),
-  ]);
+  ]));
   const t2 = Date.now();
   const sources: Record<string, { at: string; open?: number; error?: string }> = {};
   for (const r of runs) for (const [k, v] of Object.entries(r.report || {})) sources[k] ??= { at: r.at, ...(v as object) };

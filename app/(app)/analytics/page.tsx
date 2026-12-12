@@ -1,3 +1,5 @@
+import { memo } from '@/lib/memo';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { memberUser } from '@/lib/auth';
 import { loadFit } from '@/lib/fitdata';
@@ -6,7 +8,6 @@ import { STATUSES } from '@/lib/dict';
 import { fmtMoney } from '@/lib/fmt';
 import { sql } from '@/lib/db';
 import { OKGZ, SOURCES } from '@/lib/dict';
-import Shell from '../Shell';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +20,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const me = await memberUser();
   if (!me) redirect('/login');
   const { scope = 'all' } = await searchParams;
-  const market = await marketData(scope === 'profile');
+  const market = await memo(`market:${scope}`, 120e3, () => marketData(scope === 'profile'));
   const [{ n: catalog }] = await sql.query('select count(*)::int as n from catalog');
   const all = await loadFit();
   const good = all.filter((t) => t.kind === 'fit' || t.kind === 'maybe');
@@ -66,12 +67,12 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const perDay = days.map((d) => ({ d, n: good.filter((t) => t.published_at && new Date(Date.parse(t.published_at) + 6 * 3600e3).toISOString().slice(0, 10) === d).length }));
 
   return (
-    <Shell user={me.name} isAdmin={me.role === 'admin'}>
+    <>
       <div className="pg">
         <h1>Аналитика</h1>
         <div className="tabs">
-          <a className={`tab ${scope !== 'profile' ? 'on' : ''}`} href="/analytics"><b style={{ fontSize: 15 }}>Весь рынок</b><span>все открытые тендеры</span></a>
-          <a className={`tab ${scope === 'profile' ? 'on' : ''}`} href="/analytics?scope=profile"><b style={{ fontSize: 15 }}>Наш профиль</b><span>техника, связь, безопасность, ПО</span></a>
+          <Link className={`tab ${scope !== 'profile' ? 'on' : ''}`} href="/analytics"><b style={{ fontSize: 15 }}>Весь рынок</b><span>все открытые тендеры</span></Link>
+          <Link className={`tab ${scope === 'profile' ? 'on' : ''}`} href="/analytics?scope=profile"><b style={{ fontSize: 15 }}>Наш профиль</b><span>техника, связь, безопасность, ПО</span></Link>
         </div>
         <h2 className="sec">Рынок</h2>
         <div className="tiles">
@@ -93,15 +94,15 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
 
         <h2 className="sec">Сверка с прайсами</h2>
-        {!catalog ? <div className="note-box">Прайсы не загружены, поэтому сверки нет. Загрузите их на странице <a href="/prices">«Прайсы»</a>, и здесь появятся подходящие тендеры, прибыль и разбивка по поставщикам.</div> : <>
+        {!catalog ? <div className="note-box">Прайсы не загружены, поэтому сверки нет. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>, и здесь появятся подходящие тендеры, прибыль и разбивка по поставщикам.</div> : <>
         <p className="muted" style={{ margin: 0 }}>По открытым тендерам на товары. «Подходят» — лот целиком закрывается прайсами и подача с наценкой укладывается в лимит; учтены и похожие совпадения.</p>
         <div className="tiles">
-          <a className="tile" href="/fit?tab=fit"><b>{exact.length}</b><span>подходят точно</span></a>
-          <a className="tile" href="/fit?tab=maybe"><b>{good.length - exact.length}</b><span>подходят по похожим</span></a>
+          <Link className="tile" href="/fit?tab=fit"><b>{exact.length}</b><span>подходят точно</span></Link>
+          <Link className="tile" href="/fit?tab=maybe"><b>{good.length - exact.length}</b><span>подходят по похожим</span></Link>
           <div className="tile"><b>{fmtMoney(total)}</b><span>возможная прибыль по ним, сом</span></div>
           <div className="tile"><b>{good.length ? fmtMoney(total / good.length) : '—'}</b><span>в среднем на тендер, сом</span></div>
         </div>
-        {!good.length && <div className="note-box">Подходящих тендеров пока нет. Проверьте, загружены ли <a href="/prices">прайсы</a>.</div>}
+        {!good.length && <div className="note-box">Подходящих тендеров пока нет. Проверьте, загружены ли <Link href="/prices">прайсы</Link>.</div>}
         <div className="charts">
           <Chart title="От всех тендеров к подходящим" bars={funnel} />
           <Chart title="Почему остальные не подходят" bars={why} />
@@ -115,7 +116,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
         </div>
         </>}
       </div>
-    </Shell>
+    </>
   );
 }
 
