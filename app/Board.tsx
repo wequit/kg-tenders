@@ -8,7 +8,7 @@ import { SkCards, Sk } from './Skeleton';
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
   category: string | null; region: string | null; amount: number | null; published_at: string | null; deadline: string | null;
-  url?: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names: string | null;
+  url?: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names?: string | null;
   status: string; assignee: string | null; note?: string | null; updated_by: string | null; updated_at?: string | null; comments: number;
   profit: number | null; profit_est: number | null; profit_part?: number | null; cost: number | null; items_total: number | null; items_exact: number | null; items_possible: number | null;
   flags: { gopp: string | null; gopp_urgent: boolean; workdays: number | null; sample: boolean; experience: string | null; slow_supplier: boolean;
@@ -45,8 +45,9 @@ export default function Board({ user }: { user: string }) {
   useEffect(() => {
     try { const s = localStorage.getItem('taptym.filters'); if (s) setF({ ...DEFAULT, ...JSON.parse(s) }); } catch { /* */ }
     // Сначала показываем прошлый список из кеша браузера (мгновенно), потом тихо подменяем свежим.
-    const apply = (j: { tenders: Tender[]; sources?: Record<string, { at: string; open?: number; error?: string }>; minProfit?: number }) => {
-      setData(j.tenders); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
+    const apply = (j: { cols?: string[]; rows?: unknown[][]; tenders?: Tender[]; sources?: Record<string, { at: string; open?: number; error?: string }>; minProfit?: number }) => {
+      const list = j.tenders || (j.rows || []).map((r) => Object.fromEntries((j.cols || []).map((c, i) => [c, r[i]])) as Tender);
+      setData(list); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
     };
     try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
     fetch('/api/tenders').then(async (r) => {
