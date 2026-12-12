@@ -7,7 +7,7 @@ export default function EmailForm({ initialMode }: { initialMode: 'login' | 'reg
   const [mode, setMode] = useState(initialMode);
   return (
     <form method="post" action="/api/auth/email" className="email-form">
-      <div className="seg wide" role="tablist">
+      <div className="auth-tabs" role="tablist">
         <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>Вход</button>
         <button type="button" className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>Регистрация</button>
       </div>
@@ -16,7 +16,7 @@ export default function EmailForm({ initialMode }: { initialMode: 'login' | 'reg
       <input name="email" type="email" placeholder="Почта" autoComplete="email" required />
       <input name="password" type="password" placeholder={mode === 'register' ? 'Пароль, от 8 символов' : 'Пароль'} minLength={8}
         autoComplete={mode === 'register' ? 'new-password' : 'current-password'} required />
-      <button className="btn primary">{mode === 'register' ? 'Зарегистрироваться' : 'Войти'}</button>
+      <button className="auth-btn primary">{mode === 'register' ? 'Зарегистрироваться' : 'Войти'}</button>
     </form>
   );
 }

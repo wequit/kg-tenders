@@ -29,9 +29,10 @@ export async function GET(req: NextRequest) {
   let id: string;
   if (u) {
     id = u.tg_id;
-    await sql.query('update users set google_sub = $2, email = coalesce(email, $3), last_login = now() where tg_id = $1', [id, info.sub, email]);
+    // Вход через Google не требует подтверждения админом.
+    await sql.query("update users set google_sub = $2, email = coalesce(email, $3), role = case when role = 'pending' then 'member' else role end, last_login = now() where tg_id = $1", [id, info.sub, email]);
   } else {
-    id = (await createUser({ name: info.name || email?.split('@')[0] || 'Google', email, google_sub: info.sub })).tg_id;
+    id = (await createUser({ name: info.name || email?.split('@')[0] || 'Google', email, google_sub: info.sub, trusted: true })).tg_id;
   }
   const res = NextResponse.redirect(new URL('/', req.url), 303);
   res.cookies.set(AUTH_COOKIE, makeSession(id), sessionCookie);
