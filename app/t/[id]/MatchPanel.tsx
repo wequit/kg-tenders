@@ -5,7 +5,7 @@ import { fmtMoney } from '@/lib/fmt';
 import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
 
 const STATUS: Record<ItemMatch['status'], string> = {
-  exact: 'Точное совпадение', pick: 'Выбрано вручную', possible: 'Возможные совпадения', none: 'Нет в прайсах', absent: 'Отмечено: нет у поставщиков',
+  exact: 'Точное совпадение', spec: 'Подходит по характеристикам', pick: 'Выбрано вручную', possible: 'Возможные совпадения', none: 'Нет в прайсах', absent: 'Отмечено: нет у поставщиков',
 };
 
 // Сверка лотов с прайсами: себестоимость, подача с наценкой, прибыль; выбор совпадения вручную.
@@ -77,10 +77,11 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
     const r = await fetch(`/api/catalog?q=${encodeURIComponent(q)}`);
     setFound(r.ok ? await r.json() : []);
   }
-  const value = it.status === 'absent' ? 'none' : it.status === 'pick' || it.status === 'exact' ? it.chosen!.key : '';
+  const value = it.status === 'absent' ? 'none' : it.status === 'pick' || it.status === 'exact' || it.status === 'spec' ? it.chosen!.key : '';
   return (
     <tr>
-      <td className="txt">{it.text.slice(0, 260)}{it.text.length > 260 ? '…' : ''}</td>
+      <td className="txt">{it.text.slice(0, 260)}{it.text.length > 260 ? '…' : ''}
+        {!!it.need?.length && <div className="small muted" style={{ marginTop: 4 }}>Из ТЗ прочитано: {it.need.length} характеристик</div>}</td>
       <td className="nowrap">{it.qty} {it.unit}</td>
       <td className="nowrap">{it.limit != null ? fmtMoney(it.limit) : '—'}</td>
       <td>

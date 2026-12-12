@@ -227,7 +227,7 @@ input, select, textarea { font: inherit; color: inherit; }
 .mt-items .txt { max-width: 340px; color: var(--text2); }
 .mt-items select, .mt-items input { width: 100%; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; font-size: 12.5px; background: var(--panel); }
 .st { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-bottom: 4px; }
-.st.exact, .st.pick { background: #dcfce7; color: #15803d; }
+.st.exact, .st.pick, .st.spec { background: #dcfce7; color: #15803d; }
 .st.possible { background: #fef3c7; color: #92400e; }
 .st.none, .st.absent { background: var(--soft2); color: #64748b; }
 .prices-page { max-width: 1000px; margin: 0 auto; padding: 24px; display: grid; gap: 16px; }
@@ -313,7 +313,7 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 [data-theme='dark'] .badge.gray, [data-theme='dark'] .deadline { background: var(--soft2); color: var(--text2); }
 [data-theme='dark'] .deadline.warm, [data-theme='dark'] .flag.warm, [data-theme='dark'] .st.possible { background: #3a2a0a; color: #fbbf24; }
 [data-theme='dark'] .deadline.hot, [data-theme='dark'] .flag.hot { background: #3b1414; color: #f87171; }
-[data-theme='dark'] .badge.new, [data-theme='dark'] .match-line .profit, [data-theme='dark'] .st.exact, [data-theme='dark'] .st.pick { background: #0f2e1d; color: #4ade80; }
+[data-theme='dark'] .badge.new, [data-theme='dark'] .match-line .profit, [data-theme='dark'] .st.exact, [data-theme='dark'] .st.pick, [data-theme='dark'] .st.spec { background: #0f2e1d; color: #4ade80; }
 [data-theme='dark'] .match-line .profit.est { background: transparent; color: #86efac; border-color: #166534; }
 [data-theme='dark'] .flag.ok { background: #0c2a3a; color: #7dd3fc; }
 [data-theme='dark'] .note-box { background: #2a2108; border-color: #5c4510; color: #fcd34d; }
