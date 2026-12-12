@@ -14,11 +14,13 @@ type R = {
 export async function GET(req: NextRequest) {
   if (!hasToken(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
-  const last = await sql.query('select source, max(signed)::text as d, count(*)::int as n from results group by source');
+  // Даты в будущем бывают опечатками портала — их не считаем.
+  const last = await sql.query(`select source, max(signed) filter (where signed <= current_date)::text as d, min(signed)::text as m, count(*)::int as n
+    from results group by source`);
   const need = await sql.query(
     `select distinct tender_ext from results where source = 'goszakupki' and org is null and tender_ext is not null limit 600`);
   return NextResponse.json({
-    last: Object.fromEntries(last.map((r) => [r.source, { date: r.d, rows: r.n }])),
+    last: Object.fromEntries(last.map((r) => [r.source, { date: r.d, min: r.m, rows: r.n }])),
     need_org: need.map((r) => r.tender_ext),
   });
 }

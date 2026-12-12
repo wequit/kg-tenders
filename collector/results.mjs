@@ -127,7 +127,12 @@ async function goszakupkiOrgs(ids) {
 if (!SITE || !TOKEN) { console.log('нужны SITE_URL и INGEST_TOKEN'); process.exit(1); }
 const state = await site('GET');
 const only = process.argv.slice(2);
-const since = (src) => state.last?.[src]?.date ? day(state.last[src].date, BACK) : day(new Date().toISOString(), DAYS);
+// Продолжаем с последней даты, только если глубина DAYS уже набрана; иначе (первый раз или прерванный прогон) — всё за DAYS дней.
+const full = day(new Date().toISOString(), DAYS);
+const since = (src) => {
+  const l = state.last?.[src];
+  return l?.date && l.min && l.min <= day(new Date().toISOString(), DAYS - 3) ? day(l.date, BACK) : full;
+};
 const sources = {
   gov: () => jsfResults('gov', 'zakupki.gov.kg', since('gov')),
   okmot: () => jsfResults('okmot', 'zakupki.okmot.kg', since('okmot')),
