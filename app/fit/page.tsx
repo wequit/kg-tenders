@@ -8,7 +8,7 @@ import Shell from '../Shell';
 
 export const dynamic = 'force-dynamic';
 
-const TABS = ['fit', 'maybe', 'over', 'partial', 'none', 'empty', 'nodata'] as const;
+const TABS = ['fit', 'maybe', 'partial', 'over', 'few', 'none', 'empty', 'nodata'] as const;
 const NAME = (k: string) => (k === 'nodata' ? 'Нет данных' : FIT[k as keyof typeof FIT].name);
 const HINT = (k: string) => (k === 'nodata' ? 'Подробности по тендеру ещё не собраны с портала — появятся после ближайшего сбора' : FIT[k as keyof typeof FIT].hint);
 
@@ -20,7 +20,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
   const all = await loadFit();
   const count = (k: string) => all.filter((t) => t.kind === k).length;
   const list = all.filter((t) => t.kind === tab)
-    .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0) - Math.max(a.profit || 0, a.profit_est || 0) || (b.amount || 0) - (a.amount || 0));
+    .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0, b.profit_part || 0) - Math.max(a.profit || 0, a.profit_est || 0, a.profit_part || 0) || (b.amount || 0) - (a.amount || 0));
   const shown = list.slice(0, 300);
   return (
     <Shell user={me.name} isAdmin={me.role === 'admin'}>

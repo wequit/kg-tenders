@@ -2,6 +2,8 @@
 // Берёт с сайта список открытых тендеров без подробностей и отправляет подробности обратно.
 // Запуск: SITE_URL=... INGEST_TOKEN=... node collector/details.mjs
 
+import { tzWanted, fetchTz } from './tzfiles.mjs';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 const SITE = (process.env.SITE_URL || '').replace(/\/$/, '');
 const TOKEN = process.env.INGEST_TOKEN;
@@ -88,11 +90,13 @@ async function jsfDetails(host, extId) {
             if (!head.some((x) => /Количество/.test(x))) continue;
             const ix = (re) => head.findIndex((x) => re.test(x));
             for (const r of t.split(/<tr>/).slice(2)) {
-              const c = [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => decode(m[1]));
+              const rawCells = [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
+              const c = rawCells.map(decode);
               if (!c.length) continue;
               lots[i].items.push({
                 okgz: c[ix(/ОКГЗ/)] || null, unit: c[ix(/Единица/)] || null, qty: num(c[ix(/Количество/)]),
                 price: ix(/Цена/) >= 0 ? num(c[ix(/Цена/)]) : null, spec: (c[ix(/спецификац/i)] || '').slice(0, 2000) || null,
+                files: ix(/Файл/) >= 0 ? jsfLinks(rawCells[ix(/Файл/)] || '', pageUrl) : [],
               });
             }
           }
@@ -108,8 +112,11 @@ async function jsfDetails(host, extId) {
     if (c.length >= 3) quals.push({ title: c[1], req: c[2] });
   }
   const orgAddress = pick('Фактический адрес');
+  // Файлы на уровне тендера (без служебных — реквизиты, инструкции, договоры отсекаются при скачивании).
+  const lotsAt = h.indexOf(`id="${tid}"`);
+  const files = jsfLinks(lotsAt > 0 ? h.slice(0, lotsAt) : h, pageUrl);
   return {
-    lots, quals,
+    lots, quals, files, cookie: jar.header,
     org_address: orgAddress, org_phone: pick('Рабочий телефон'),
     currency: fields['Валюта предложения поставщика'] || null,
     validity_days: fields['Срок действия предложений поставщиков'] || null,
@@ -120,7 +127,18 @@ async function jsfDetails(host, extId) {
   };
 }
 
+// Ссылки на файлы портала: popp/download?key=… с непустым ключом.
+function jsfLinks(html, base) {
+  const out = [];
+  for (const m of html.matchAll(/<a[^>]*href="([^"]*popp\/download\?key=[^"&]+[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
+    const name = decode(m[2]);
+    if (name) out.push({ name, url: new URL(m[1].replace(/&amp;/g, '&'), base).href });
+  }
+  return out;
+}
+
 // ---------- goszakupki.okmot.kg: JSON API ----------
+const gzFile = (f) => (f && f.file ? { name: f.fileName || 'файл', url: `https://goszakupki.okmot.kg/api/file/c/${f.file}` } : null);
 const INCOTERM = (x) => x?.title || x?.data || null;
 async function gzDetails(extId) {
   const j = JSON.parse(await http(`https://goszakupki.okmot.kg/api/public_tender/get/${extId}`));
@@ -128,16 +146,17 @@ async function gzDetails(extId) {
   try { org = JSON.parse(await http(`https://goszakupki.okmot.kg/api/main/public/company/get/${j.companyId}`)); } catch { /* без контактов */ }
   const lots = (j.lots || []).map((l) => ({
     number: l.number, name: (l.name || '').trim(), amount: l.lotAmount ?? null, place: l.deliveryDetail || null, period: l.deliveryPeriod || null,
-    condition: l.deliveryCondition || null, incoterm: INCOTERM(l.incoterm),
+    condition: l.deliveryCondition || null, incoterm: INCOTERM(l.incoterm), files: [gzFile(l.file)].filter(Boolean),
     items: (l.products || []).map((p) => ({
       okgz: p.planningDetail?.okgz ? `${p.planningDetail.okgz.codeName} : ${p.planningDetail.okgz.name}` : null,
       unit: p.planningDetail?.measurementUnit?.shortNameRU || p.planningDetail?.measurementUnit?.fullName || null,
       qty: p.count ?? p.planningDetail?.amount ?? null, price: p.price ?? null,
       spec: (p.specifications || p.planningDetail?.description || '').slice(0, 2000) || null,
+      files: [gzFile(p.file)].filter(Boolean),
     })),
   }));
   return {
-    lots,
+    lots, files: (Array.isArray(j.files) ? j.files : []).map(gzFile).filter(Boolean),
     quals: (j.qualifiers || []).map((q) => ({ title: q.title, req: (q.template || '').trim() })),
     org_address: org.factAddress || org.legalAddress || null, org_phone: org.workPhone || null, org_inn: org.inn || null,
     currency: j.allowOtherCurrency ? 'Сом или иностранная валюта' : 'Кыргызский сом',
@@ -150,6 +169,29 @@ async function gzDetails(extId) {
     contact: j.creatorFullName || null,
     region: detectRegion(org.factAddress, org.legalAddress, lots.map((l) => l.place).join(' ')),
   };
+}
+
+// ---------- тексты ТЗ из файлов ----------
+// Скачиваем только у тендеров, где есть позиции из разделов техники (ОКГЗ 30, 31, 32, 35, 38, 39, 42, 48).
+const OUR = /^(30|31|32|35|38|39|42|48)\d{6}/;
+async function attachTz(d) {
+  const cookie = d.cookie; delete d.cookie;
+  d.v = 2;
+  const codes = (d.lots || []).flatMap((l) => [l.okgz, ...(l.items || []).map((i) => i.okgz)]).filter(Boolean);
+  if (!codes.some((c) => OUR.test(String(c).replace(/^\s+/, '')))) return d;
+  const jobs = [];
+  for (const l of d.lots || []) {
+    for (const it of l.items || []) for (const f of it.files || []) if (tzWanted(f.name)) jobs.push([it, f, 6000]);
+    for (const f of l.files || []) if (tzWanted(f.name)) jobs.push([l, f, 15000]);
+  }
+  for (const f of d.files || []) if (tzWanted(f.name)) jobs.push([d, f, 20000]);
+  const seen = new Map();
+  for (const [obj, f, limit] of jobs.slice(0, 6)) {
+    if (!seen.has(f.url)) seen.set(f.url, await fetchTz(f.url, f.name, { cookie, limit }));
+    const text = seen.get(f.url);
+    if (text) obj.tz = ((obj.tz ? obj.tz + '\n\n' : '') + text).slice(0, limit);
+  }
+  return d;
 }
 
 // ---------- запуск ----------
@@ -174,6 +216,7 @@ async function main() {
           : t.source === 'gov' ? await jsfDetails('zakupki.gov.kg', t.ext_id)
           : t.source === 'okmot' ? await jsfDetails('zakupki.okmot.kg', t.ext_id) : null;
         if (!d) continue;
+        await attachTz(d);
         if (!d.region) d.region = detectRegion(t.org, t.title);
         done.push({ id: t.id, details: d });
         ok++;

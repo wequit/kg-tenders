@@ -19,7 +19,7 @@ export async function GET() {
             (select string_agg(l->>'name', ' · ') from jsonb_array_elements(coalesce(t.details->'lots', '[]')) l) as lot_names,
             coalesce(m.status, 'new') as status, m.assignee, m.note, m.updated_by, m.updated_at,
             (select count(*)::int from comments c where c.tender_id = t.id) as comments,
-            x.profit::float8 as profit, x.profit_est::float8 as profit_est, x.cost::float8 as cost,
+            x.profit::float8 as profit, x.profit_est::float8 as profit_est, coalesce(x.profit_part, 0)::float8 as profit_part, x.cost::float8 as cost,
             x.items_total, x.items_exact, x.items_possible, x.flags
      from tenders t left join marks m on m.tender_id = t.id left join matches x on x.tender_id = t.id
      where t.deadline > now() - interval '1 day'

@@ -10,7 +10,7 @@ export type Tender = {
   category: string | null; region: string | null; amount: number | null; published_at: string | null; deadline: string | null;
   url: string; first_seen: string; okgz: string[] | null; has_details: boolean; lots: number; items: string | null; lot_names: string | null;
   status: string; assignee: string | null; note: string | null; updated_by: string | null; updated_at: string | null; comments: number;
-  profit: number | null; profit_est: number | null; cost: number | null; items_total: number | null; items_exact: number | null; items_possible: number | null;
+  profit: number | null; profit_est: number | null; profit_part?: number | null; cost: number | null; items_total: number | null; items_exact: number | null; items_possible: number | null;
   flags: { gopp: string | null; gopp_urgent: boolean; workdays: number | null; sample: boolean; experience: string | null; slow_supplier: boolean } | null;
 };
 
@@ -25,7 +25,8 @@ const DEFAULT: Filters = {
   minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, sort: 'new',
   minProfit: '', useEst: true, onlyMatched: false, hideGoppUrgent: true, hideSample: false, hideExp: false,
 };
-const profitOf = (t: Tender, est: boolean) => Math.max(t.profit || 0, est ? t.profit_est || 0 : 0);
+// С галочкой «похожие» считаем и прибыль по частично закрытым лотам (остальное докупить на стороне).
+const profitOf = (t: Tender, est: boolean) => Math.max(t.profit || 0, est ? Math.max(t.profit_est || 0, t.profit_part || 0) : 0);
 const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'], ['500 тыс.–2 млн', '500000', '2000000'], ['2–10 млн', '2000000', '10000000'], ['от 10 млн', '10000000', '']];
 
 export default function Board({ user }: { user: string }) {
@@ -173,7 +174,7 @@ export default function Board({ user }: { user: string }) {
               ))}
             </div>
             <Check on={f.onlyMatched} onChange={() => set('onlyMatched', !f.onlyMatched)} label="Есть товары из прайсов" />
-            <Check on={f.useEst} onChange={() => set('useEst', !f.useEst)} label="Учитывать похожие совпадения" />
+            <Check on={f.useEst} onChange={() => set('useEst', !f.useEst)} label="Учитывать похожие и частичные" />
             <Check on={f.hideGoppUrgent} onChange={() => set('hideGoppUrgent', !f.hideGoppUrgent)} label="Скрыть ГОПП деньгами < 2 раб. дней" />
             <Check on={f.hideSample} onChange={() => set('hideSample', !f.hideSample)} label="Скрыть, где нужен образец" />
             <Check on={f.hideExp} onChange={() => set('hideExp', !f.hideExp)} label="Скрыть, где требуют опыт" />
@@ -327,7 +328,7 @@ function Check({ on, onChange, label, n, dot }: { on: boolean; onChange: () => v
 
 function MatchLine({ t }: { t: Tender }) {
   const fl = t.flags;
-  const p = t.profit || 0, pe = t.profit_est || 0;
+  const p = t.profit || 0, pe = t.profit_est || 0, pp = t.profit_part || 0;
   const flags = fl ? [
     fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
     fl.sample ? ['warm', 'Образец'] : null,
@@ -339,7 +340,8 @@ function MatchLine({ t }: { t: Tender }) {
     <div className="match-line">
       {!!t.items_total && (p > 0
         ? <span className="profit">Прибыль {fmtMoney(p)} сом</span>
-        : pe > 0 ? <span className="profit est" title="По похожим позициям из прайсов — проверить">Прибыль ≈{fmtMoney(pe)}</span> : null)}
+        : pe > 0 ? <span className="profit est" title="По похожим позициям из прайсов — проверить">Прибыль ≈{fmtMoney(pe)}</span>
+        : pp > 0 ? <span className="profit est" title="Лот закрыт частично: прибыль на позициях из прайсов, остальное докупить на стороне">Частично ≈{fmtMoney(pp)}</span> : null)}
       {!!t.items_total && (t.items_exact || t.items_possible)
         ? <span className="mcount" title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</span> : null}
       {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n === 'Опыт' ? fl?.experience || '' : ''}>{n}</span>)}

@@ -328,3 +328,6 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
 .stats .stat { min-width: 0; }
 .stats .sources-status { grid-column: 1 / -1; margin-left: 0; max-width: none; justify-content: flex-start; }
+.mt-part { margin: 10px 0; }
+.mt-part-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.mt-items details summary { cursor: pointer; margin-top: 4px; }
