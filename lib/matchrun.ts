@@ -12,7 +12,7 @@ export async function getSettings(owner: string): Promise<Settings> {
   const [row] = await sql.query('select v from settings where k = $1', [`match:${owner}`]);
   // Юрлица с опытом — личные: у нового пользователя их нет, пока сам не впишет.
   const v = (row?.v || { companies: [] }) as Partial<Settings>;
-  return { ...DEFAULT_SETTINGS, ...v, rates: { ...DEFAULT_SETTINGS.rates, ...(v.rates || {}) }, costs: clean(v.costs) };
+  return { ...DEFAULT_SETTINGS, ...v, rates: { '*': v.rates?.['*'] && v.rates['*'] !== 87.5 ? v.rates['*'] : 90 }, costs: clean(v.costs) };
 }
 export async function saveSettings(owner: string, v: Settings) {
   await sql.query('insert into settings (k, v) values ($1, $2) on conflict (k) do update set v = $2', [`match:${owner}`, JSON.stringify(v)]);
@@ -99,11 +99,11 @@ export async function recompute(owner: string, opts: { ids?: string[]; origin?: 
 export async function notify(owner: string, s: Settings, origin?: string) {
   const [{ n }] = await sql.query('select count(*)::int as n from pmatches where owner = $1 and notified_at is not null', [owner]);
   const cond = `m.owner = $2 and m.notified_at is null and t.deadline > now() and greatest(m.profit, m.profit_est, m.profit_part) >= $1`;
-  if (!n || !s.notify) {
+  if (!n) {
     await sql.query(`update pmatches m set notified_at = now() from tenders t where t.id = m.tender_id and ${cond}`, [s.minProfit, owner]);
     return 0;
   }
-  // Только самому владельцу прайсов, если он вошёл через Telegram и не выключил уведомления («Моё»).
+  // Только самому владельцу прайсов, если он вошёл через Telegram и не выключил уведомления («Настройки → Telegram»).
   const users = await sql.query(
     `select u.tg_id::text as id, coalesce(p.min_profit::float8, $1) as min from users u left join user_prefs p on p.tg_id = u.tg_id
      where u.tg_id = $2 and u.tg_id > 0 and u.role in ('admin', 'member') and coalesce(p.notify, true)`, [s.minProfit, owner]);

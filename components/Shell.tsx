@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BgLayer } from './BgPicker';
 import type { Bg } from '@/lib/bg';
@@ -25,6 +25,8 @@ export const Icon = ({ d, size = 18 }: { d: string; size?: number }) => (
 // Разделы подгружаются заранее (prefetch) и держатся в кеше браузера 5 минут — переключение мгновенное.
 export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, children }: { user: string; isAdmin: boolean; guest?: boolean; bg?: Bg | null; children: React.ReactNode }) {
   const path = usePathname();
+  // Сколько страниц открыто в этой вкладке — для кнопки «Назад».
+  useEffect(() => { sessionStorage.setItem('taptym.nav', String(Number(sessionStorage.getItem('taptym.nav') || 0) + 1)); }, [path]);
   const bg = bg0;   // меняется на странице «Настройки», после выбора страница обновляется
   // Гостю — только список тендеров.
   const nav = guest ? NAV.slice(0, 1) : isAdmin ? [...NAV, TEAM] : NAV;
@@ -54,7 +56,7 @@ export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, ch
       </aside>
       <div className="shell-main">
         <header className="hdr">
-          {path.startsWith('/t/') ? <Link href="/" className="hdr-back">← Все тендеры</Link> : <b className="hdr-title">{title}</b>}
+          {path.startsWith('/t/') ? <Back /> : <b className="hdr-title">{title}</b>}
           <Theme />
         </header>
         {children}
@@ -69,6 +71,14 @@ const THEMES: [string, string, string][] = [
   ['dark', 'Тёмная', 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z'],
   ['system', 'Как в системе', 'M3 5h18v11H3zM8 21h8m-4-5v5'],
 ];
+// «Назад» — туда, откуда пришли (список, «Подходящие», «Моё»…); если страницу открыли по ссылке — на список.
+function Back() {
+  const router = useRouter();
+  // Шаги внутри сайта считает Shell (taptym.nav); первый экран вкладки — назад некуда, ведём на список.
+  const go = () => (Number(sessionStorage.getItem('taptym.nav') || 0) > 1 ? router.back() : router.push('/'));
+  return <button className="hdr-back" onClick={go}>← Назад</button>;
+}
+
 export function Theme() {
   const [t, setT] = useState('system');
   useEffect(() => { setT(localStorage.getItem('taptym.theme') || 'system'); }, []);

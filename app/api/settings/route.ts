@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   const body = (await req.json()) as Partial<Settings>;
   const s = await getSettings(me.tg_id);
   const num = (v: unknown, lo: number, hi: number) => { const n = Number(v); return isFinite(n) && n >= lo && n <= hi ? n : undefined; };
-  for (const [k, v] of Object.entries(body.rates || {})) { const n = num(v, 0.01, 1000); if (n) s.rates[k] = n; }
+  { const n = num(body.rates?.['*'], 0.01, 1000); if (n) s.rates = { '*': n }; }
   s.kzt = num(body.kzt, 0.01, 10) ?? s.kzt;
   s.minProfit = num(body.minProfit, 0, 1e9) ?? s.minProfit;
   s.goppDays = num(body.goppDays, 0, 30) ?? s.goppDays;

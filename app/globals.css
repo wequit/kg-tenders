@@ -399,7 +399,7 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .hdr { position: sticky; top: 0; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 24px;
   background: var(--glass); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); }
 .hdr-title { font-size: 16px; letter-spacing: -.2px; }
-.hdr-back { font-weight: 600; }
+.hdr-back { font-weight: 600; background: none; border: 0; padding: 0; color: var(--accent, inherit); cursor: pointer; font-size: 15px; }
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--neutral-bg); border: 1px solid var(--line); }
 .seg button { display: grid; place-items: center; width: 32px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; transition: .15s; }
 .seg button:hover { color: var(--text); }
