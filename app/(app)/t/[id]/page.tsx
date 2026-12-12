@@ -6,6 +6,8 @@ import FavButton from '@/components/FavButton';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
 import MatchPanel from './MatchPanel';
+import History from './History';
+import { tenderHistory } from '@/lib/history';
 import { loadIndex, picksFor } from '@/lib/matchrun';
 import { computeTender, type TDetails } from '@/lib/match';
 
@@ -35,6 +37,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   const guest = me.role === 'guest';
   const idx = d.lots?.length && !guest ? await loadIndex(me.tg_id) : null;
   const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor(me.tg_id, [t.id]))[t.id]) : null;
+  const hist = guest ? null : await tenderHistory({ source: t.source, number: t.number, org: t.org }, d.lots || []).catch(() => null);
   const src = SOURCES[t.source];
   const left = daysLeft(t.deadline);
   const conds: [string, unknown][] = [
@@ -143,10 +146,17 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
             </dl>
           </section>
 
+          {hist && (
+            <section className="d-section">
+              <h2>Кто выигрывал и за сколько</h2>
+              <History h={hist} lots={d.lots || []} />
+            </section>
+          )}
+
           {!!d.lots?.length && !guest && (
             <section className="d-section">
               <h2>Сверка с прайсами</h2>
-              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} costs={idx!.s.costs} />
+              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} costs={idx!.s.costs} hints={hist?.lots} />
                 : <div className="note-box">Ваши прайсы ещё не загружены. Загрузите свои на странице <Link href="/prices">«Прайсы»</Link>.</div>}
             </section>
           )}

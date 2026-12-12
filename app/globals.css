@@ -857,3 +857,18 @@ a.brow:hover .lbl { color: var(--accent); }
 .form-grid.compact { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
 .form-grid.compact input { padding: 6px 8px; font-size: 13px; }
 .sub-h { margin: 6px 0 0; font-size: 14px; font-weight: 600; }
+
+/* Подсказка цены по истории победителей */
+.calc-hint { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.calc-hint .bad { color: var(--bad, #dc2626); }
+.hist-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hist-tbl th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 4px 6px; }
+.hist-tbl td { padding: 5px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+.hist-tbl td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hist-lot { margin: 0 0 14px; }
+.hist-lot summary { cursor: pointer; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.hist-lot summary::-webkit-details-marker { display: none; }
+.hist-lot summary::before { content: '▸'; color: var(--muted); }
+.hist-lot[open] summary::before { content: '▾'; }
+.hist-sum { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; margin: 0 0 10px; }
+.hist-sum b { font-variant-numeric: tabular-nums; }

@@ -22,10 +22,7 @@ export async function POST(req: NextRequest) {
     .map((c) => ({ name: String(c?.name || '').slice(0, 60).trim(), sum: num(c?.sum, 0, 1e11) ?? 0 })).filter((c) => c.name);
   if (body.costs && typeof body.costs === 'object') {
     const c = body.costs as Record<string, unknown>;
-    const pct = (k: keyof typeof s.costs, hi = 100) => { const n = num(c[k], 0, hi); if (n != null) (s.costs as Record<string, unknown>)[k] = n; };
-    pct('delivery_pct'); pct('bank_pct'); pct('sales_pct'); pct('profit_pct'); pct('gopp_pct'); pct('contract_pct');
-    pct('delivery_fix', 1e8); pct('other_fix', 1e8);
-    if (typeof c.vat === 'boolean') s.costs.vat = c.vat;
+    s.costs = { extra_fix: num(c.extra_fix, 0, 1e8) ?? 0, tax_pct: num(c.tax_pct, 0, 100) ?? 0 };
   }
   await saveSettings(me.tg_id, s);
   return NextResponse.json({ ok: true, settings: s, run: await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true }) });
