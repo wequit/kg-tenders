@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/lib/auth';
-import Board from './Board';
-import Shell from './Shell';
+import Board from '@/components/Board';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,5 +18,5 @@ export default async function Home() {
       </main>
     );
   }
-  return <Shell user={user.name} isAdmin={user.role === 'admin'}><Board user={user.name} /></Shell>;
+  return <><Board user={user.name} /></>;
 }

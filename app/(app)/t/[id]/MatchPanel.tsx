@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { fmtMoney } from '@/lib/fmt';
 import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
@@ -18,7 +19,7 @@ export default function MatchPanel({ id, initial, catalog }: { id: string; initi
     if (res.ok) setR((await res.json()).result);
     setBusy(false);
   }
-  if (!catalog) return <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <a href="/prices">«Прайсы»</a>, и здесь появится расчёт.</div>;
+  if (!catalog) return <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <Link href="/prices">«Прайсы»</Link>, и здесь появится расчёт.</div>;
   const f = r.flags;
   return (
     <div style={{ opacity: busy ? 0.6 : 1 }}>

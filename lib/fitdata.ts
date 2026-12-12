@@ -1,4 +1,5 @@
 import { sql, ensureSchema } from './db';
+import { memo } from './memo';
 import { classify, type FitKind, type MatchRow } from './fit';
 
 export type FitTender = MatchRow & {
@@ -7,7 +8,8 @@ export type FitTender = MatchRow & {
 };
 
 // Все открытые тендеры (вид «Товары» или без вида) со сверкой и причиной, почему подходят или нет.
-export async function loadFit(): Promise<FitTender[]> {
+export function loadFit(): Promise<FitTender[]> { return memo('fit', 60e3, loadFitNow); }
+async function loadFitNow(): Promise<FitTender[]> {
   await ensureSchema();
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.region, t.amount::float8 as amount, t.deadline, t.published_at, t.source,

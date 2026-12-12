@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { SOURCES, STATUSES, REGIONS, OKGZ, PRESETS } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel, norm } from '@/lib/fmt';
-import { SkCards, Sk } from './Skeleton';
+import { SkCards } from './Skeleton';
+import { Pill, Stat, Empty, type Tone } from './ui';
 
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
@@ -30,6 +32,9 @@ const DEFAULT: Filters = {
 const profitOf = (t: Tender, est: boolean) => Math.max(t.profit || 0, est ? Math.max(t.profit_est || 0, t.profit_part || 0) : 0);
 const SUM_CHIPS: [string, string, string][] = [['до 500 тыс.', '', '500000'], ['500 тыс.–2 млн', '500000', '2000000'], ['2–10 млн', '2000000', '10000000'], ['от 10 млн', '10000000', '']];
 
+// Последний список в памяти вкладки: при возврате на «Все тендеры» карточки видны сразу.
+let MEM: { cols?: string[]; rows?: unknown[][]; tenders?: Tender[] } | null = null;
+
 export default function Board({ user }: { user: string }) {
   const [data, setData] = useState<Tender[]>([]);
   const [runs, setRuns] = useState<Record<string, { at: string; open?: number; error?: string }>>({});
@@ -49,11 +54,13 @@ export default function Board({ user }: { user: string }) {
       const list = j.tenders || (j.rows || []).map((r) => Object.fromEntries((j.cols || []).map((c, i) => [c, r[i]])) as Tender);
       setData(list); setRuns(j.sources || {}); setMinProfitDefault(j.minProfit || 40000); setLoading(false);
     };
-    try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
+    if (MEM) apply(MEM);
+    else try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
     fetch('/api/tenders').then(async (r) => {
       if (r.status === 401) return void (location.href = '/login');
       const txt = await r.text();
-      apply(JSON.parse(txt));
+      MEM = JSON.parse(txt);
+      apply(MEM!);
       try { sessionStorage.setItem('taptym.list', txt); } catch { /* кеш не влез — не страшно */ }
     });
   }, []);
@@ -145,14 +152,14 @@ export default function Board({ user }: { user: string }) {
       </header>
 
       <section className="stats">
-        <Stat v={loading ? null : data.length.toLocaleString('ru-RU')} l={`открытых тендеров · +${newToday} за сутки`} />
-        <Stat v={loading ? null : `${fmtMoney(totalAll / 1e6)} млн`} l="общая сумма открытых, сом" />
-        <Stat v={loading ? null : `${fitExact} / ${fitEst}`} l="подходят по прайсам: точно / по похожим" href="/fit" />
-        <Stat v={loading ? null : fmtMoney(potential)} l="возможная прибыль по подходящим, сом" href="/fit?tab=maybe" />
-        <Stat v={loading ? null : String(soon)} l="подача в ближайшие 2 дня" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
-        <Stat v={loading ? null : `${inWork} / ${submitted}`} l="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
-        <Stat v={loading ? null : String(mineCount)} l={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
-        <Stat v={loading ? null : String(rows.length)} l={`по фильтрам · ${fmtMoney(total)} сом`} />
+        <Stat hero value={loading ? null : data.length.toLocaleString('ru-RU')} label={`открытых тендеров · +${newToday} за сутки`} />
+        <Stat value={loading ? null : `${fmtMoney(totalAll / 1e6)} млн`} label="общая сумма открытых, сом" />
+        <Stat value={loading ? null : `${fitExact} / ${fitEst}`} label="подходят по прайсам: точно / по похожим" href="/fit" />
+        <Stat value={loading ? null : fmtMoney(potential)} label="возможная прибыль по подходящим, сом" tone="ok" href="/fit?tab=maybe" />
+        <Stat value={loading ? null : String(soon)} label="подача в ближайшие 2 дня" tone="hot" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
+        <Stat value={loading ? null : `${inWork} / ${submitted}`} label="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
+        <Stat value={loading ? null : String(mineCount)} label={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
+        <Stat value={loading ? null : String(rows.length)} label={`по фильтрам · ${fmtMoney(total)} сом`} />
         <div className="sources-status">
           {Object.entries(runs).map(([k, r]) => (
             <span key={k} className={`src-dot ${r.error ? 'bad' : ''}`} title={r.error || `${r.open} открытых`}>{k} · {fmtDate(r.at)}</span>
@@ -268,7 +275,7 @@ export default function Board({ user }: { user: string }) {
           <div className="cards">
             {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} />)}
           </div>
-          {!loading && !rows.length && <div className="empty">Ничего не нашлось. Попробуйте ослабить фильтры.</div>}
+          {!loading && !rows.length && <Empty>Ничего не нашлось. Попробуйте ослабить фильтры.</Empty>}
           {rows.length > limit && <button className="btn more" onClick={() => setLimit(limit + 60)}>Показать ещё ({rows.length - limit})</button>}
         </main>
       </div>
@@ -282,14 +289,14 @@ function Card({ t, user, mark }: { t: Tender; user: string; mark: (id: string, p
   const fresh = Date.parse(t.first_seen) > Date.now() - 864e5;
   const st = STATUSES[t.status] || STATUSES.new;
   return (
-    <article className={`card st-${t.status}`}>
+    <article className={`card st-${t.status}`} style={{ '--src': src?.color } as React.CSSProperties}>
       <div className="card-top">
-        <span className="badge" style={{ color: src?.color, background: `${src?.color}14` }}>{src?.short || t.source}</span>
-        {t.region && <span className="badge gray">{t.region}</span>}
-        {fresh && <span className="badge new">Новый</span>}
-        <span className={`deadline ${d < 2 ? 'hot' : d < 5 ? 'warm' : ''}`} title={`Подача до ${fmtDate(t.deadline)}`}>{leftLabel(d)}</span>
+        <span className="src-tag" style={{ '--src': src?.color } as React.CSSProperties}>{src?.short || t.source}</span>
+        {t.region && <Pill>{t.region}</Pill>}
+        {fresh && <Pill tone="accent">Новый</Pill>}
+        <span className="deadline-slot" title={`Подача до ${fmtDate(t.deadline)}`}><Pill tone={d < 2 ? 'hot' : d < 5 ? 'warn' : 'neutral'} strong>⏱ {leftLabel(d)}</Pill></span>
       </div>
-      <a className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</a>
+      <Link className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link>
       <div className="card-org">{t.org}</div>
       {(t.items || t.lot_names) && <div className="card-items">{t.lots > 1 && <b>{t.lots} лотов: </b>}{(t.items || t.lot_names || '').slice(0, 220)}</div>}
       <MatchLine t={t} />
@@ -307,7 +314,7 @@ function Card({ t, user, mark }: { t: Tender; user: string; mark: (id: string, p
               <span className="avatar sm">{t.assignee.slice(0, 1).toUpperCase()}</span>{t.assignee === user ? 'Я' : t.assignee}
             </button>
           : <button className="btn sm" onClick={() => mark(t.id, { assignee: user })}>Взять</button>}
-        <a className="more-link" href={`/t/${encodeURIComponent(t.id)}`}>{t.comments > 0 && <span className="cm">💬 {t.comments}</span>}Подробнее →</a>
+        <Link className="more-link" href={`/t/${encodeURIComponent(t.id)}`}>{t.comments > 0 && <span className="cm">💬 {t.comments}</span>}Подробнее →</Link>
       </div>
     </article>
   );
@@ -343,22 +350,18 @@ function MatchLine({ t }: { t: Tender }) {
     fl.experience ? (fl.exp_ok ? ['ok', `Опыт ок: ${fl.exp_ok}`] : fl.exp_need ? ['hot', `Опыт ${fmtMoney(fl.exp_need)}: не хватает`] : ['warm', 'Опыт']) : null,
     fl.slow_supplier ? ['warm', 'Срок поставки короткий'] : null,
   ].filter(Boolean) as [string, string][] : [];
+  const tone = (c: string): Tone => (c === 'hot' ? 'hot' : c === 'warm' ? 'warn' : 'info');
   if (!t.items_total && !flags.length) return null;
   return (
     <div className="match-line">
       {!!t.items_total && (p > 0
-        ? <span className="profit">Прибыль {fmtMoney(p)} сом</span>
-        : pe > 0 ? <span className="profit est" title="По похожим позициям из прайсов — проверить">Прибыль ≈{fmtMoney(pe)}</span>
-        : pp > 0 ? <span className="profit est" title="Лот закрыт частично: прибыль на позициях из прайсов, остальное докупить на стороне">Частично ≈{fmtMoney(pp)}</span> : null)}
+        ? <Pill tone="ok" strong>Прибыль {fmtMoney(p)} сом</Pill>
+        : pe > 0 ? <Pill tone="ok" dashed title="По похожим позициям из прайсов — проверить">Прибыль ≈{fmtMoney(pe)}</Pill>
+        : pp > 0 ? <Pill tone="ok" dashed title="Лот закрыт частично: прибыль на позициях из прайсов, остальное докупить на стороне">Частично ≈{fmtMoney(pp)}</Pill> : null)}
       {!!t.items_total && (t.items_exact || t.items_possible)
-        ? <span className="mcount" title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</span> : null}
-      {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n.startsWith('Опыт') ? fl?.experience || '' : ''}>{n}</span>)}
+        ? <Pill title="точно / похожих / всего позиций">✓ {t.items_exact}/{t.items_total}{t.items_possible ? ` · ~${t.items_possible}` : ''}</Pill> : null}
+      {flags.map(([c, n]) => <Pill key={n} tone={tone(c)} title={n.startsWith('Опыт') ? fl?.experience || '' : ''}>{n}</Pill>)}
     </div>
   );
 }
 
-function Stat({ v, l, href, onClick }: { v: string | null; l: string; href?: string; onClick?: () => void }) {
-  const body = <><b>{v ?? <Sk w={70} h={26} />}</b><span>{l}</span></>;
-  if (href) return <a className="stat clickable" href={href} style={{ color: 'inherit', textDecoration: 'none' }}>{body}</a>;
-  return <div className={`stat ${onClick ? 'clickable' : ''}`} onClick={onClick}>{body}</div>;
-}

@@ -337,3 +337,119 @@ a.tile { color: var(--text); } a.tile:hover { text-decoration: none; outline: 2p
 .calc input { font-size: 15px; font-weight: 600; }
 .calc > div { display: grid; gap: 2px; }
 .calc span { color: var(--muted); font-size: 12px; }
+
+/* ================= Дизайн-система =================
+   Все цвета, радиусы и отступы — токены. Меняете здесь — меняется во всех разделах и в обеих темах.
+   Тоны меток: neutral, accent, ok, info, warn, hot (компонент Pill в components/ui.tsx). */
+:root {
+  --r-sm: 8px; --r-md: 12px; --r-lg: 16px;
+  --bg: #f3f5fb; --side: #ffffff; --panel: #ffffff; --raise: #ffffff; --line: #e4e8f1; --line2: #d7ddeb;
+  --text: #0f172a; --text2: #334155; --muted: #67718a;
+  --accent: #5b5bf0; --accent-2: #06b6d4; --accent-soft: #eef0ff; --accent-ink: #4338ca;
+  --grad: linear-gradient(135deg, #5b5bf0 0%, #7c3aed 55%, #06b6d4 120%);
+  --ok: #15803d; --ok-bg: #dcfce7; --info: #0369a1; --info-bg: #e0f2fe; --warn: #b45309; --warn-bg: #fef3c7; --hot: #dc2626; --hot-bg: #fee2e2;
+  --neutral-bg: #f1f4f9; --scroll: #c7cedc; --scroll-h: #a3adc2;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 6px 20px rgba(15, 23, 42, .06);
+  --shadow-h: 0 2px 6px rgba(15, 23, 42, .06), 0 16px 36px rgba(15, 23, 42, .12);
+}
+[data-theme='dark'] {
+  /* Не сплошная темнота: фон, сайдбар, панели и карточки — разные уровни, плюс яркие акценты. */
+  --bg: #0c1019; --side: #111622; --panel: #161c2b; --raise: #1b2234; --line: #273049; --line2: #34405f;
+  --soft: #131a29; --soft2: #1f283d; --neutral-bg: #222b42;
+  --text: #edf1fa; --text2: #c8d0e2; --muted: #8e99b3;
+  --accent: #8b8cff; --accent-2: #22d3ee; --accent-soft: #262b5a; --accent-ink: #c7c8ff;
+  --grad: linear-gradient(135deg, #5b5bf0 0%, #8b5cf6 55%, #0891b2 120%);
+  --ok: #4ade80; --ok-bg: #0f2e1f; --info: #7dd3fc; --info-bg: #0c2b3d; --warn: #fbbf24; --warn-bg: #33260a; --hot: #f87171; --hot-bg: #3a1518;
+  --scroll: #2c3753; --scroll-h: #3d4a6d; --glass: rgba(17, 22, 34, .82); --sk1: #1b2234; --sk2: #26304a;
+  --shadow: 0 1px 0 rgba(255, 255, 255, .03) inset, 0 8px 24px rgba(0, 0, 0, .35);
+  --shadow-h: 0 1px 0 rgba(255, 255, 255, .05) inset, 0 18px 40px rgba(0, 0, 0, .5);
+}
+
+/* Тонкие скроллбары вместо системных */
+* { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 10px; border: 3px solid transparent; background-clip: content-box; }
+::-webkit-scrollbar-thumb:hover { background-color: var(--scroll-h); }
+::selection { background: var(--accent-soft); color: var(--accent-ink); }
+
+/* Метки */
+.pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 550; line-height: 1.4;
+  background: var(--neutral-bg); color: var(--text2); border: 1px solid transparent; white-space: nowrap; }
+.pill.strong { font-weight: 700; }
+.pill.dashed { background: transparent; border-style: dashed; }
+.pill.t-accent { background: var(--accent-soft); color: var(--accent-ink); }
+.pill.t-ok { background: var(--ok-bg); color: var(--ok); } .pill.t-ok.dashed { border-color: var(--ok); background: transparent; }
+.pill.t-info { background: var(--info-bg); color: var(--info); }
+.pill.t-warn { background: var(--warn-bg); color: var(--warn); }
+.pill.t-hot { background: var(--hot-bg); color: var(--hot); }
+/* Старые классы меток на тех же токенах */
+.flag.hot, [data-theme='dark'] .flag.hot { background: var(--hot-bg); color: var(--hot); }
+.flag.warm, [data-theme='dark'] .flag.warm { background: var(--warn-bg); color: var(--warn); }
+.flag.ok, [data-theme='dark'] .flag.ok { background: var(--info-bg); color: var(--info); }
+.flag { border-radius: 999px; }
+
+/* Каркас */
+.shell { grid-template-columns: 232px 1fr; background: var(--bg); }
+.side { background: var(--side); border-right: 1px solid var(--line); padding: 18px 12px; gap: 22px; }
+.side nav a { color: var(--text2); border-radius: var(--r-md); transition: background .12s, color .12s; }
+.side nav a.on { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 3px 0 0 var(--accent); }
+.logo-word { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 24px; }
+.logo-word:hover { color: transparent; opacity: .85; }
+.hdr { position: sticky; top: 0; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 24px;
+  background: var(--glass); backdrop-filter: saturate(1.4) blur(12px); border-bottom: 1px solid var(--line); }
+.hdr-title { font-size: 16px; letter-spacing: -.2px; }
+.hdr-back { font-weight: 600; }
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px; background: var(--neutral-bg); border: 1px solid var(--line); }
+.seg button { display: grid; place-items: center; width: 32px; height: 28px; border: 0; border-radius: 999px; background: none; color: var(--muted); cursor: pointer; transition: .15s; }
+.seg button:hover { color: var(--text); }
+.seg button.on { background: var(--panel); color: var(--accent); box-shadow: var(--shadow); }
+
+/* Панели и плитки */
+.panel, .card, .filters, .stat, .empty, .detail main, .tile { background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel-head h2 { margin: 0; }
+.stats { padding: 20px 24px 6px; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.stat { position: relative; border-radius: var(--r-lg); padding: 14px 18px; overflow: hidden; color: var(--text); text-decoration: none; transition: transform .12s, box-shadow .12s; }
+.stat b { font-size: 24px; font-weight: 750; letter-spacing: -.6px; }
+.stat span { font-size: 12.5px; }
+.stat.clickable:hover { outline: none; transform: translateY(-2px); box-shadow: var(--shadow-h); text-decoration: none; }
+.stat::after { content: ''; position: absolute; right: -24px; top: -24px; width: 72px; height: 72px; border-radius: 50%; background: var(--accent-soft); opacity: .6; }
+.stat.t-ok b { color: var(--ok); } .stat.t-ok::after { background: var(--ok-bg); }
+.stat.t-hot b { color: var(--hot); } .stat.t-hot::after { background: var(--hot-bg); }
+.stat.hero { background: var(--grad); border-color: transparent; color: #fff; box-shadow: 0 10px 30px rgba(91, 91, 240, .35); }
+.stat.hero span { color: rgba(255, 255, 255, .85); }
+.stat.hero::after { background: rgba(255, 255, 255, .15); opacity: 1; }
+.src-dot { background: var(--panel); border-color: var(--line); }
+
+/* Поиск и фильтры главной */
+.app > .topbar { position: static; background: transparent; border: 0; padding: 16px 24px 0; backdrop-filter: none; }
+.search { height: 46px; border-radius: var(--r-md); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow); max-width: none; }
+.search:focus-within { box-shadow: 0 0 0 4px var(--accent-soft); }
+.filters { top: 72px; max-height: calc(100vh - 90px); border-radius: var(--r-lg); padding: 16px 18px; }
+.chip { background: var(--panel); border-color: var(--line); color: var(--text2); }
+.chip.on { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 4px 12px rgba(91, 91, 240, .3); }
+.check .n { background: var(--neutral-bg); }
+.range input, .filters select, .toolbar select { background: var(--soft, var(--bg)); border-color: var(--line); color: var(--text); }
+
+/* Карточки тендеров */
+.cards { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.card { border-radius: var(--r-lg); padding: 16px 18px 12px; gap: 10px; overflow: hidden; }
+.card::after { content: ''; position: absolute; inset: 0 0 auto 0; height: 3px; background: var(--src, var(--accent)); opacity: .85; }
+.card:hover { transform: translateY(-3px); box-shadow: var(--shadow-h); border-color: var(--line2); }
+.src-tag { font-size: 11px; font-weight: 700; letter-spacing: .2px; padding: 3px 9px; border-radius: 999px; color: var(--src);
+  background: color-mix(in srgb, var(--src) 14%, transparent); }
+.deadline-slot { margin-left: auto; }
+.card-title { font-size: 15.5px; font-weight: 680; }
+.card-items { background: var(--soft, var(--neutral-bg)); border: 1px solid var(--line); border-radius: var(--r-sm); }
+[data-theme='dark'] .card-items { background: var(--soft); }
+.card-sum .sum { font-size: 21px; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.card-bottom { border-top: 1px solid var(--line); }
+.more-link { color: var(--accent); }
+.btn { border-radius: var(--r-md); background: var(--panel); border-color: var(--line); }
+.btn.primary { background: var(--grad); }
+.status { background: var(--panel); }
+.empty { border-radius: var(--r-lg); }
+.tile { border-radius: var(--r-lg); }
+.tab { border: 1px solid var(--line); }
+@media (max-width: 900px) { .hdr { padding: 0 12px; height: 50px; } .stats { padding: 14px 12px 4px; } .app > .topbar { padding: 12px 12px 0; } }

@@ -1,10 +1,10 @@
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
 import { getSettings } from '@/lib/matchrun';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
-import Shell from '../Shell';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,7 +30,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
   const potential = open.filter((t) => t.status !== 'reject').reduce((a, t) => a + Math.max(t.profit || 0, t.profit_est || 0), 0);
 
   return (
-    <Shell user={me.name} isAdmin={me.role === 'admin'}>
+    <>
       <div className="pg">
         <h1>Моё</h1>
         <div className="tiles">
@@ -58,7 +58,7 @@ export default async function MePage({ searchParams }: { searchParams: Promise<{
           {!s.notify && <p className="muted small" style={{ margin: 0 }}>Сейчас уведомления выключены для всей команды на странице «Прайсы».</p>}
         </section>
       </div>
-    </Shell>
+    </>
   );
 }
 
@@ -76,7 +76,7 @@ function List({ title, hint, rows }: { title: string; hint: string; rows: Row[] 
               const st = STATUSES[t.status] || STATUSES.new;
               return (
                 <tr key={t.id} style={{ opacity: d < 0 || t.status === 'reject' ? 0.55 : 1 }}>
-                  <td><a className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</a><div className="t-org">{t.org}</div></td>
+                  <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}</div></td>
                   <td className="nowrap">{fmtMoney(t.amount)}</td>
                   <td className="nowrap">{t.profit ? fmtMoney(t.profit) : t.profit_est ? `≈${fmtMoney(t.profit_est)}` : '—'}</td>
                   <td className="nowrap" title={fmtDate(t.deadline)}>{leftLabel(d)}</td>
