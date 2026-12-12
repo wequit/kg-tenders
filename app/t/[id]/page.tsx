@@ -3,7 +3,6 @@ import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
-import TeamPanel from './TeamPanel';
 import Shell from '../../Shell';
 import MatchPanel from './MatchPanel';
 import { loadIndex, picksFor } from '@/lib/matchrun';
@@ -30,7 +29,6 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
     `select t.*, t.amount::float8 as amount, coalesce(m.status, 'new') as status, m.assignee, m.updated_by, m.updated_at
      from tenders t left join marks m on m.tender_id = t.id where t.id = $1`, [decodeURIComponent(id)]);
   if (!t) notFound();
-  const comments = await sql.query('select id, author, text, created_at from comments where tender_id = $1 order by created_at', [t.id]);
   const d: Details = t.details || {};
   const idx = d.lots?.length ? await loadIndex() : null;
   const match = idx && idx.items.length ? computeTender(idx, d as TDetails, t.deadline, (await picksFor([t.id]))[t.id]) : null;
@@ -48,7 +46,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
       <header className="topbar">
         <a href="/" className="back">← Все тендеры</a>
       </header>
-      <div className="detail">
+      <div className="detail single">
         <main>
           <div className="card-top">
             <span className="badge" style={{ color: src?.color, background: `${src?.color}14` }}>{src?.name || t.source}</span>
@@ -70,14 +68,6 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
 
           {!t.details && t.source !== 'tenders.kg' && (
             <div className="note-box">Подробности (лоты, товары, условия) ещё собираются. Они появятся после ближайшего сбора.</div>
-          )}
-
-          {!!d.lots?.length && (
-            <section className="d-section">
-              <h2>Сверка с прайсами</h2>
-              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />
-                : <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <a href="/prices">«Прайсы»</a>.</div>}
-            </section>
           )}
 
           {!!d.lots?.length && (
@@ -151,10 +141,16 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
               {d.contact && <div><dt>Ответственный</dt><dd>{d.contact}</dd></div>}
             </dl>
           </section>
+
+          {!!d.lots?.length && (
+            <section className="d-section">
+              <h2>Сверка с прайсами</h2>
+              {match ? <MatchPanel id={t.id} initial={match} catalog={idx!.items.length} />
+                : <div className="note-box">Прайсы ещё не загружены. Загрузите их на странице <a href="/prices">«Прайсы»</a>.</div>}
+            </section>
+          )}
         </main>
 
-        <TeamPanel id={t.id} me={me.name} status={t.status} assignee={t.assignee}
-          comments={comments.map((c) => ({ id: c.id, author: c.author, text: c.text, created_at: String(c.created_at) }))} />
       </div>
     </div>
     </Shell>

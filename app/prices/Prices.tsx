@@ -153,8 +153,7 @@ export default function Prices() {
             <label>Курс USD → сом, VS Trade<input type="number" step="0.01" value={rate('VS Trade')} onChange={(e) => setRate('VS Trade', e.target.value)} /></label>
             <label>Курс USD → сом, Альянс<input type="number" step="0.01" value={rate('Альянс')} onChange={(e) => setRate('Альянс', e.target.value)} /></label>
             <label>Курс тенге → сом<input type="number" step="0.001" value={s.kzt} onChange={(e) => setS({ ...s, kzt: Number(e.target.value) })} /></label>
-            <label>Наценка 1, %<input type="number" value={Math.round(s.markups[0] * 100)} onChange={(e) => setS({ ...s, markups: [Number(e.target.value) / 100, s.markups[1]] })} /></label>
-            <label>Наценка 2, %<input type="number" value={Math.round(s.markups[1] * 100)} onChange={(e) => setS({ ...s, markups: [s.markups[0], Number(e.target.value) / 100] })} /></label>
+            <label>Наценка для оценки прибыли в списках, %<input type="number" value={Math.round(s.markups[0] * 100)} onChange={(e) => setS({ ...s, markups: [Number(e.target.value) / 100, s.markups[1]] })} /></label>
             <label>Прибыль от, сом (фильтр и Telegram)<input type="number" value={s.minProfit} onChange={(e) => setS({ ...s, minProfit: Number(e.target.value) })} /></label>
             <label>ГОПП деньгами: рабочих дней до подачи<input type="number" value={s.goppDays} onChange={(e) => setS({ ...s, goppDays: Number(e.target.value) })} /></label>
           </div>
@@ -163,7 +162,7 @@ export default function Prices() {
             Присылать в Telegram новые тендеры с прибылью от {fmtMoney(s.minProfit)} сом (всем подтверждённым участникам)
           </label>
           <p className="muted small" style={{ margin: 0 }}>
-            Прибыль считается при наценке {Math.round(s.markups[0] * 100)}% и только если такая подача укладывается в сумму лота.
+            В списках прибыль оценивается при наценке {Math.round(s.markups[0] * 100)}% и только если такая подача укладывается в сумму лота. На странице тендера наценку считаете сами в калькуляторе лота.
           </p>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn primary" disabled={busy} onClick={save}>Сохранить и пересчитать</button>
