@@ -109,6 +109,14 @@ export default function Board({ user }: { user: string }) {
   const total = rows.reduce((s, t) => s + (t.amount || 0), 0);
   const newToday = data.filter((t) => Date.parse(t.first_seen) > Date.now() - 864e5).length;
   const mineCount = data.filter((t) => t.assignee === user).length;
+  const open = data.filter((t) => daysLeft(t.deadline) > 0);
+  const totalAll = open.reduce((s, t) => s + (t.amount || 0), 0);
+  const fitExact = open.filter((t) => (t.profit || 0) > 0).length;
+  const fitEst = open.filter((t) => !(t.profit || 0) && (t.profit_est || 0) > 0).length;
+  const potential = open.reduce((s, t) => s + profitOf(t, true), 0);
+  const soon = open.filter((t) => daysLeft(t.deadline) <= 2).length;
+  const inWork = data.filter((t) => t.status === 'watch' || t.status === 'take').length;
+  const submitted = data.filter((t) => t.status === 'submitted').length;
 
   async function mark(id: string, patch: Partial<Pick<Tender, 'status' | 'assignee'>>) {
     setData((d) => d.map((t) => (t.id === id ? { ...t, ...patch, updated_by: user } : t)));
@@ -128,10 +136,14 @@ export default function Board({ user }: { user: string }) {
       </header>
 
       <section className="stats">
-        <div className="stat"><b>{loading ? <Sk w={70} h={26} /> : data.length.toLocaleString('ru-RU')}</b><span>открытых тендеров</span></div>
-        <div className="stat"><b>{newToday}</b><span>новых за сутки</span></div>
-        <div className="stat"><b>{rows.length}</b><span>по фильтрам · {fmtMoney(total)} сом</span></div>
-        <div className="stat clickable" onClick={() => set('mine', !f.mine)}><b>{mineCount}</b><span>{f.mine ? 'показаны мои' : 'взяты мной'}</span></div>
+        <Stat v={loading ? null : data.length.toLocaleString('ru-RU')} l={`открытых тендеров · +${newToday} за сутки`} />
+        <Stat v={loading ? null : `${fmtMoney(totalAll / 1e6)} млн`} l="общая сумма открытых, сом" />
+        <Stat v={loading ? null : `${fitExact} / ${fitEst}`} l="подходят по прайсам: точно / по похожим" href="/fit" />
+        <Stat v={loading ? null : fmtMoney(potential)} l="возможная прибыль по подходящим, сом" href="/fit?tab=maybe" />
+        <Stat v={loading ? null : String(soon)} l="подача в ближайшие 2 дня" onClick={() => { set('minDays', ''); set('maxDays', '2'); }} />
+        <Stat v={loading ? null : `${inWork} / ${submitted}`} l="в работе у команды / подано" onClick={() => set('status', f.status === 'take' ? 'active' : 'take')} />
+        <Stat v={loading ? null : String(mineCount)} l={f.mine ? 'показаны мои' : 'взяты мной'} onClick={() => set('mine', !f.mine)} />
+        <Stat v={loading ? null : String(rows.length)} l={`по фильтрам · ${fmtMoney(total)} сом`} />
         <div className="sources-status">
           {Object.entries(runs).map(([k, r]) => (
             <span key={k} className={`src-dot ${r.error ? 'bad' : ''}`} title={r.error || `${r.open} открытых`}>{k} · {fmtDate(r.at)}</span>
@@ -333,4 +345,10 @@ function MatchLine({ t }: { t: Tender }) {
       {flags.map(([c, n]) => <span key={n} className={`flag ${c}`} title={n === 'Опыт' ? fl?.experience || '' : ''}>{n}</span>)}
     </div>
   );
+}
+
+function Stat({ v, l, href, onClick }: { v: string | null; l: string; href?: string; onClick?: () => void }) {
+  const body = <><b>{v ?? <Sk w={70} h={26} />}</b><span>{l}</span></>;
+  if (href) return <a className="stat clickable" href={href} style={{ color: 'inherit', textDecoration: 'none' }}>{body}</a>;
+  return <div className={`stat ${onClick ? 'clickable' : ''}`} onClick={onClick}>{body}</div>;
 }

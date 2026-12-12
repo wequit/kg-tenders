@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import { useEffect, useState } from 'react';
 
 const NAV: [string, string, string][] = [
   ['/', 'Все тендеры', 'M4 6h16M4 12h16M4 18h10'],
@@ -18,7 +19,7 @@ export default function Shell({ user, isAdmin, children }: { user: string; isAdm
   return (
     <div className="shell">
       <aside className="side">
-        <a href="/" className="logo"><span className="logo-mark">T</span><span className="logo-text">Taptym</span></a>
+        <a href="/" className="logo-word">Taptym</a>
         <nav>
           {nav.map(([h, n, d]) => (
             <a key={h} href={h} className={on(h) ? 'on' : ''}>
@@ -27,6 +28,7 @@ export default function Shell({ user, isAdmin, children }: { user: string; isAdm
             </a>
           ))}
         </nav>
+        <Theme />
         <div className="side-me">
           <span className="avatar">{user.slice(0, 1).toUpperCase()}</span>
           <span className="side-name">{user}</span>
@@ -34,6 +36,24 @@ export default function Shell({ user, isAdmin, children }: { user: string; isAdm
         </div>
       </aside>
       <div className="shell-main">{children}</div>
+    </div>
+  );
+}
+
+// Переключатель темы: светлая, тёмная или как в системе. Запоминается в браузере.
+function Theme() {
+  const [t, setT] = useState('system');
+  useEffect(() => { setT(localStorage.getItem('taptym.theme') || 'system'); }, []);
+  function pick(v: string) {
+    setT(v);
+    localStorage.setItem('taptym.theme', v);
+    document.documentElement.dataset.theme = v === 'system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : v;
+  }
+  return (
+    <div className="theme-switch" title="Тема оформления">
+      {[['light', '☀ Светлая'], ['dark', '☾ Тёмная'], ['system', 'Авто']].map(([v, n]) => (
+        <button key={v} className={t === v ? 'on' : ''} onClick={() => pick(v)}>{n}</button>
+      ))}
     </div>
   );
 }
