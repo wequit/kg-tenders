@@ -55,10 +55,7 @@ jobs:
         if: always()
         timeout-minutes: 20
         # timeout убивает процесс, даже если он завис внутри (журнал шага тогда сохраняется).
-        run: |
-          cd /tmp && timeout -s KILL 5m node --prof $GITHUB_WORKSPACE/collector/details.mjs || code=$?
-          for f in /tmp/isolate-*.log; do node --prof-process "$f" 2>/dev/null | head -60; done
-          exit ${code:-0}
+        run: timeout -s KILL 17m node collector/details.mjs
         env:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
