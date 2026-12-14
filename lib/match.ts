@@ -8,7 +8,7 @@ export type CatItem = {
   key: string; supplier: string; city: string | null; lead_days: number | null; category: string | null; name: string;
   code: string | null; brand: string | null; price: number; currency: string; stock: string | null; warranty: string | null;
 };
-import { DEFAULT_COSTS, netAtMarkup, type Costs } from './costs';
+import { DEFAULT_COSTS, bidAtMarkup, netAtMarkup, type Costs } from './costs';
 
 export type Settings = {
   rates: Record<string, number>;   // курс USD→сом: один на все прайсы ('*')
@@ -327,13 +327,13 @@ export type TenderResult = {
 const round = (v: number) => Math.round(v);
 function lotCalc(cost: number, limit: number | null, s: Settings) {
   return s.markups.map((m) => {
-    const bid = round(cost * (1 + m));
+    const bid = round(bidAtMarkup(cost, m, s.costs || DEFAULT_COSTS));
     return { markup: m, bid, profit: round(netAtMarkup(cost, m, s.costs || DEFAULT_COSTS)), over: limit != null && bid > limit };
   });
 }
 // Чистая прибыль лота (после расходов и налогов из настроек) при наценке из настроек, если подача укладывается в лимит.
 const lotProfit = (cost: number | null, limit: number | null, s: Settings) =>
-  cost == null || cost <= 0 ? 0 : limit != null && cost * (1 + s.markups[0]) > limit ? 0 : Math.max(0, round(netAtMarkup(cost, s.markups[0], s.costs || DEFAULT_COSTS)));
+  cost == null || cost <= 0 ? 0 : limit != null && bidAtMarkup(cost, s.markups[0], s.costs || DEFAULT_COSTS) > limit ? 0 : Math.max(0, round(netAtMarkup(cost, s.markups[0], s.costs || DEFAULT_COSTS)));
 
 // Лот закрыт не целиком: считаем прибыль на закрытых позициях, а недостающие оцениваем по ценам заказчика.
 function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
@@ -343,7 +343,7 @@ function partCalc(items: ItemMatch[], limit: number | null, s: Settings) {
   const sumLimit = (xs: ItemMatch[]) => (xs.length && xs.every((x) => x.limit != null) ? round(xs.reduce((a, x) => a + x.qty * x.limit!, 0)) : null);
   const part_limit = sumLimit(got);
   const rest_est = sumLimit(rest);
-  const bid = part_cost * (1 + s.markups[0]);
+  const bid = bidAtMarkup(part_cost, s.markups[0], s.costs || DEFAULT_COSTS);
   const rest_budget = limit != null && got.length ? round(limit - bid) : null;
   // Закрытые позиции укладываются в свою долю лимита, а на остальное в лимите остаётся хотя бы оценка заказчика.
   const room = part_limit != null ? part_limit : limit != null ? limit - (rest_est ?? 0) : null;

@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { fmtMoney } from '@/lib/fmt';
 import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
-import { breakdown, clean, type Costs } from '@/lib/costs';
+import { bidAtMarkup, breakdown, clean, type Costs } from '@/lib/costs';
 import type { LotHint } from '@/lib/history';
 import NumInput from '@/components/NumInput';
 import { createContext, useContext, useEffect, useRef } from 'react';
@@ -122,15 +122,16 @@ function exportCsv(id: string, r: TenderResult) {
   URL.revokeObjectURL(a.href);
 }
 
-// Калькулятор подачи: наценка ↔ цена подачи; чистая прибыль = подача − закупка − доп. расходы − налог.
+// Калькулятор подачи: цена подачи = (закупка + доп. расходы) × (1 + наценка), плюс налог сверху.
+// Чистая прибыль = подача − закупка − доп. расходы − налог (= наценка от себестоимости).
 // Доп. расходы и налог берутся из настроек, для этого лота их можно поменять (не сохраняется).
 function Calc({ skey, cost, limit, markup, label, hint }: { skey: string; cost: number; limit: number | null; markup: number; label?: string; hint?: LotHint }) {
   const base = useContext(CostsCtx);
   const { id, saved } = useContext(SaveCtx);
   const sv = saved[skey];
   const [c, setC] = useState<Costs>(sv ? { extra_fix: sv.extra_fix, tax_pct: sv.tax_pct } : base);
-  const [bid, setBid] = useState(String(sv?.bid || Math.round(cost * (1 + markup))));
-  const [pct, setPct] = useState(String(sv?.bid && cost > 0 ? Math.round(((sv.bid / cost) - 1) * 1000) / 10 : Math.round(markup * 1000) / 10));
+  const [bid, setBid] = useState(String(sv?.bid || Math.round(bidAtMarkup(cost, markup, base))));
+  const [pct, setPct] = useState(String(sv?.bid && cost > 0 ? Math.round((sv.bid * (1 - sv.tax_pct / 100) / (cost + sv.extra_fix) - 1) * 1000) / 10 : Math.round(markup * 1000) / 10));
   const [state, setState] = useState<'' | 'saving' | 'saved'>(sv ? 'saved' : '');
   // Сохраняем расчёт через полсекунды после последнего изменения.
   const first = useRef(true);
@@ -148,24 +149,28 @@ function Calc({ skey, cost, limit, markup, label, hint }: { skey: string; cost: 
   const b = Number(bid.replace(/\s/g, '')) || 0;
   const x = breakdown(b, cost, c);
   const over = limit != null && b > limit;
-  const fromPct = (v: string) => { setPct(v); const p = Number(v.replace(',', '.')); if (!isNaN(p)) setBid(String(Math.round(cost * (1 + p / 100)))); };
-  const fromBid = (v: string) => { setBid(v); const n = Number(v.replace(/\s/g, '')); if (n > 0 && cost > 0) setPct(String(Math.round(((n / cost) - 1) * 1000) / 10)); };
+  const fromPct = (v: string, cc: Costs = c) => { setPct(v); const p = Number(v.replace(',', '.')); if (!isNaN(p)) setBid(String(Math.round(bidAtMarkup(cost, p / 100, cc)))); };
+  const fromBid = (v: string) => { setBid(v); const n = Number(v.replace(/\s/g, '')); if (n > 0 && cost > 0) setPct(String(Math.round((n * (1 - c.tax_pct / 100) / (cost + c.extra_fix) - 1) * 1000) / 10)); };
+  // Доп. расходы или налог меняются — наценка остаётся, цена подачи пересчитывается.
+  const setCost = (cc: Costs) => { setC(cc); fromPct(pct, cc); };
   return (
     <div className="calc2">
       <div className="calc">
         <div><span>Закупка</span><b>{fmtMoney(cost)}</b></div>
+        {c.extra_fix > 0 && <div><span>Себестоимость</span><b>{fmtMoney(cost + c.extra_fix)}</b><small className="muted">закупка + доп. расходы</small></div>}
+        {c.tax_pct > 0 && <div><span>Налог в подаче</span><b>{fmtMoney(x.tax)}</b><small className="muted">{c.tax_pct}% от цены подачи</small></div>}
         <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
         <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
-        <label>Доп. расходы, сом<NumInput step="100" min={0} value={c.extra_fix} onChange={(n) => setC({ ...c, extra_fix: n })} /></label>
-        <label>Налог, %<NumInput step="0.5" min={0} value={c.tax_pct} onChange={(n) => setC({ ...c, tax_pct: n })} /></label>
+        <label>Доп. расходы, сом<NumInput step="100" min={0} value={c.extra_fix} onChange={(n) => setCost({ ...c, extra_fix: n })} /></label>
+        <label>Налог, %<NumInput step="0.5" min={0} value={c.tax_pct} onChange={(n) => setCost({ ...c, tax_pct: n })} /></label>
         <div><span>Чистая прибыль</span><b className={x.net > 0 && !over ? 'good' : 'bad'}>{fmtMoney(x.net)}</b>
           {limit != null && <small className={over ? 'bad' : 'muted'}>{over ? `выше лимита${label ? ` (${label})` : ''} на ${fmtMoney(b - limit)}` : `до лимита ${fmtMoney(limit - b)}`}</small>}</div>
       </div>
       {state && <div className="calc-hint">{state === 'saving' ? 'Сохраняю…' : 'Расчёт сохранён'}
         {state === 'saved' && <> · <button className="link small" onClick={async () => {
           await fetch('/api/calc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, k: skey, data: null }) });
-          first.current = c.extra_fix !== base.extra_fix || c.tax_pct !== base.tax_pct || bid !== String(Math.round(cost * (1 + markup)));
-          setC(base); fromPct(String(Math.round(markup * 1000) / 10)); setState('');
+          first.current = c.extra_fix !== base.extra_fix || c.tax_pct !== base.tax_pct || bid !== String(Math.round(bidAtMarkup(cost, markup, base)));
+          setC(base); fromPct(String(Math.round(markup * 1000) / 10), base); setState('');
         }}>Сбросить</button></>}</div>}
       {hint?.bid != null && hint.stats && (
         <div className="calc-hint">
