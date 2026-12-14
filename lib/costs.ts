@@ -24,4 +24,10 @@ export function breakevenBid(cost: number, c: Costs) {
 }
 
 // Чистая прибыль при наценке m на закупку (для оценок в списках).
-export const netAtMarkup = (cost: number, m: number, c: Costs) => breakdown(cost * (1 + m), cost, clean(c)).net;
+// Цена подачи при наценке m: наценка от себестоимости (закупка + доп. расходы), налог добавлен сверху,
+// так что чистая прибыль = себестоимость × m.
+export function bidAtMarkup(cost: number, m: number, c: Costs) {
+  const x = clean(c), k = 1 - x.tax_pct / 100;
+  return k > 0 ? (cost + x.extra_fix) * (1 + m) / k : Infinity;
+}
+export const netAtMarkup = (cost: number, m: number, c: Costs) => breakdown(bidAtMarkup(cost, m, c), cost, clean(c)).net;
