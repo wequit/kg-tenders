@@ -9,7 +9,7 @@ import { jsfDetails, gzDetails, attachTz, detectRegion } from './details.mjs';
 
 const DIR = process.argv[2] || 'daily';
 const MIN_AMOUNT = Number(process.env.MIN_AMOUNT) || 250000;
-const DEADLINE = Date.now() + (Number(process.env.DAILY_MINUTES) || 25) * 60e3;
+const DEADLINE = Date.now() + (Number(process.env.DAILY_MINUTES) || 35) * 60e3;
 mkdirSync(DIR, { recursive: true });
 
 const open = JSON.parse(readFileSync('tenders.json', 'utf8'));
@@ -25,22 +25,36 @@ const queue = goods.filter((t) => !out[key(t)]).sort((a, b) => String(b.publishe
 console.log(`открытых ${open.length}, товарных от ${MIN_AMOUNT}: ${goods.length}, из кэша ${goods.length - queue.length}, качаем ${queue.length}`);
 
 let ok = 0, fail = 0;
+const retry = [];
+const fetchOne = async (t) => {
+  const d = t.source === 'goszakupki' ? await gzDetails(t.ext_id) : await jsfDetails(t.source === 'gov' ? 'zakupki.gov.kg' : 'zakupki.okmot.kg', t.ext_id);
+  await attachTz(d);
+  if (!d.region) d.region = detectRegion(t.org, t.title);
+  out[key(t)] = d;
+  ok++;
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const worker = async () => {
   while (queue.length && Date.now() < DEADLINE) {
     const t = queue.shift();
-    try {
-      const d = t.source === 'goszakupki' ? await gzDetails(t.ext_id) : await jsfDetails(t.source === 'gov' ? 'zakupki.gov.kg' : 'zakupki.okmot.kg', t.ext_id);
-      await attachTz(d);
-      if (!d.region) d.region = detectRegion(t.org, t.title);
-      out[key(t)] = d;
-      ok++;
-    } catch (e) {
-      fail++;
-      if (fail < 5) console.log('ошибка', key(t), String(e.message || e).slice(0, 120));
-    }
+    try { await fetchOne(t); } catch { retry.push(t); }
   }
 };
 await Promise.all(Array.from({ length: 6 }, worker));
+// zakupki.gov.kg при 6 потоках часто отвечает 500: повторяем отказы медленно, по 2 потока с паузой.
+for (let round = 1; round <= 3 && retry.length && Date.now() < DEADLINE; round++) {
+  const again = retry.splice(0);
+  console.log(`повтор ${round}: ${again.length}`);
+  await Promise.all(Array.from({ length: 2 }, async () => {
+    while (again.length && Date.now() < DEADLINE) {
+      const t = again.shift();
+      try { await fetchOne(t); } catch (e) { retry.push(t); if (round === 3 && fail++ < 5) console.log('ошибка', key(t), String(e.message || e).slice(0, 120)); }
+      await sleep(1500);
+    }
+    retry.push(...again.splice(0));
+  }));
+}
+fail = retry.length;
 writeFileSync(`${DIR}/details.json`, JSON.stringify(out));
 console.log(`подробности: новых ${ok}, ошибок ${fail}, не успели ${queue.length}`);
 
