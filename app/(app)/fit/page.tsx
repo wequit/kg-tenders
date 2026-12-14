@@ -63,9 +63,12 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                       <td className="nowrap" title={fmtDate(t.deadline)}><Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill></td>
                       <td className="small">{t.reason}{t.kind === 'look' && t.base_kind !== 'nodata' && t.base_kind !== 'look' && t.goods ? <div className="muted">Сверка: {NAME(t.base_kind)}</div> : null}</td>
                       <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        {f.gopp_urgent && <Pill tone="hot">ГОПП деньгами</Pill>}
+                        {!t.has_match ? <span className="muted">—</span>
+                          : f.gopp === 'money' ? <Pill tone={f.gopp_urgent || f.gopp_today ? 'hot' : 'warn'}>{f.gopp_urgent ? 'ГОПП деньгами, не успеть' : f.gopp_today ? 'ГОПП: перевести сегодня' : 'ГОПП деньгами'}</Pill>
+                          : f.gopp === 'declaration' ? <Pill tone="ok">ГОПП декларацией</Pill>
+                          : f.gopp === 'none' ? <Pill tone="ok">ГОПП: нет</Pill>
+                          : <Pill tone="neutral">ГОПП: не указан</Pill>}
                         {f.sample && <Pill tone="warn">образец</Pill>}
-                        {!f.gopp_urgent && !f.sample && <span className="muted">—</span>}
                       </div></td>
                       <td className="small nowrap"><span className="dot" style={{ ['--c' as string]: st.color }} />{st.name}{t.assignee ? ` · ${t.assignee}` : ''}</td>
                     </tr>

@@ -40,7 +40,9 @@ export default function MatchPanel({ id, initial, catalog, costs, hints, saved =
         {r.profit <= 0 && r.profit_est <= 0 && r.profit_part > 0 && <span className="profit est" title="Часть позиций из прайсов, остальное докупить на стороне">Частично: прибыль ≈{fmtMoney(r.profit_part)} сом по закрытой части</span>}
         <span className="mcount">Точно {r.items_exact} из {r.items_total}{r.items_possible ? `, похожих ${r.items_possible}` : ''}</span>
         {f.gopp === 'money' && <span className={`flag ${f.gopp_urgent || f.gopp_today ? 'hot' : 'warm'}`}>ГОПП деньгами{f.gopp_today ? ' · перевести сегодня до 18:00' : f.workdays != null ? ` · до подачи ${f.workdays} раб. дн.` : ''}</span>}
-        {f.gopp === 'declaration' && <span className="flag ok">ГОПП декларацией</span>}
+        {f.gopp === 'declaration' && <span className="flag ok" title={f.gopp_text || ''}>ГОПП декларацией</span>}
+        {f.gopp === 'none' && <span className="flag ok">ГОПП: нет</span>}
+        {!f.gopp && <span className="flag gray" title="На портале поля нет, и в тексте объявления и ТЗ ГОПП не нашёлся. Проверьте приглашение (PDF) сами">ГОПП: не указан</span>}
         {f.sample && <span className="flag warm">Упоминается образец</span>}
         {f.slow_supplier && <span className="flag warm">Срок поставки короче, чем везёт поставщик</span>}
       </div>

@@ -41,11 +41,16 @@ class Jar {
   take(res) { for (const sc of res.headers.getSetCookie?.() || []) { const [kv] = sc.split(';'); const i = kv.indexOf('='); this.c[kv.slice(0, i).trim()] = kv.slice(i + 1).trim(); } }
   get header() { return Object.entries(this.c).map(([k, v]) => `${k}=${v}`).join('; '); }
 }
-async function http(url, { jar, method = 'GET', body, headers = {} } = {}) {
-  const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...headers }, signal: AbortSignal.timeout(60000) });
-  jar?.take(res);
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
-  return res.text();
+// Портал иногда отвечает 500/502/503 под нагрузкой (14.12: 230 тендеров без подробностей за прогон) — повторяем с паузой.
+async function http(url, { jar, method = 'GET', body, headers = {} } = {}, tries = 2) {
+  for (let k = 1; ; k++) {
+    const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...headers }, signal: AbortSignal.timeout(60000) });
+    jar?.take(res);
+    if (res.ok) return res.text();
+    if (res.status < 500 || k >= tries) throw new Error(`${url} -> HTTP ${res.status}`);
+    await res.arrayBuffer().catch(() => null);
+    await new Promise((r) => setTimeout(r, 4000));
+  }
 }
 
 // ---------- zakupki.gov.kg / zakupki.okmot.kg: страница view.xhtml + раскрытие лотов ----------
@@ -114,14 +119,16 @@ async function jsfDetails(host, extId) {
   }
   const orgAddress = pick('Фактический адрес');
   // Файлы на уровне тендера (без служебных — реквизиты, инструкции, договоры отсекаются при скачивании).
+  const field = (re) => Object.entries(fields).find(([k]) => re.test(k))?.[1] || null;
   const lotsAt = h.indexOf(`id="${tid}"`);
   const files = jsfLinks(lotsAt > 0 ? h.slice(0, lotsAt) : h, pageUrl);
   return {
     lots, quals, files, cookie: jar.header,
     org_address: orgAddress, org_phone: pick('Рабочий телефон'),
-    currency: fields['Валюта предложения поставщика'] || null,
-    validity_days: fields['Срок действия предложений поставщиков'] || null,
-    gopp: fields['Гарантийное обеспечение предложения поставщика'] || null,
+    currency: fields['Валюта предложения поставщика'] || field(/валют/i),
+    validity_days: fields['Срок действия предложений поставщиков'] || field(/срок действия (предложени|конкурсн|заяв)/i),
+    // На zakupki.okmot.kg поле может называться иначе («…конкурсной заявки») — ищем по смыслу.
+    gopp: fields['Гарантийное обеспечение предложения поставщика'] || field(/гарантийн[а-я]* обеспечени[а-я]* (предложени|конкурсн|заявк)|гопп/i),
     format: fields['Формат закупок'] || null,
     eval: fields['Способ оценки предложений'] || null,
     region: detectRegion(orgAddress, lots.map((l) => l.place).join(' ')),
@@ -201,7 +208,7 @@ async function main() {
   const list = JSON.parse(await http(`${SITE}/api/details?limit=4000`, { headers: { Authorization: `Bearer ${TOKEN}` } }));
   console.log('без подробностей:', list.length);
   const done = [];
-  let ok = 0, fail = 0;
+  let ok = 0, fail = 0; const fails = {};
   const flush = async () => {
     if (!done.length) return;
     const batch = done.splice(0);
@@ -222,7 +229,7 @@ async function main() {
         done.push({ id: t.id, details: d });
         ok++;
       } catch (e) {
-        fail++;
+        fail++; fails[t.source] = (fails[t.source] || 0) + 1;
         if (fail < 5) console.log('ошибка', t.id, String(e.message || e).slice(0, 120));
       }
       if (done.length >= 100) await flush();
@@ -230,7 +237,7 @@ async function main() {
   };
   await Promise.all(Array.from({ length: 6 }, worker));
   await flush();
-  console.log(`подробности: готово ${ok}, ошибок ${fail}, осталось ${queue.length}`);
+  console.log(`подробности: готово ${ok}, ошибок ${fail} ${JSON.stringify(fails)}, осталось ${queue.length}`);
 }
 // Функции нужны и ежедневной выгрузке для Claude (collector/daily.mjs): main запускаем только при прямом запуске файла.
 export { jsfDetails, gzDetails, attachTz, detectRegion };
