@@ -2,6 +2,7 @@
 // Берёт с сайта список открытых тендеров без подробностей и отправляет подробности обратно.
 // Запуск: SITE_URL=... INGEST_TOKEN=... node collector/details.mjs
 
+import { pathToFileURL } from 'node:url';
 import { tzWanted, fetchTz } from './tzfiles.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
@@ -231,4 +232,6 @@ async function main() {
   await flush();
   console.log(`подробности: готово ${ok}, ошибок ${fail}, осталось ${queue.length}`);
 }
-main().catch((e) => { console.error(e); process.exitCode = 1; });
+// Функции нужны и ежедневной выгрузке для Claude (collector/daily.mjs): main запускаем только при прямом запуске файла.
+export { jsfDetails, gzDetails, attachTz, detectRegion };
+if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e); process.exitCode = 1; });
