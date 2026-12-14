@@ -141,3 +141,12 @@ export async function notify(owner: string, s: Settings, origin?: string) {
   await sql.query('update pmatches set notified_at = now() where owner = $2 and tender_id = any($1)', [rows.map((r) => r.id), owner]);
   return sent ? rows.length : 0;
 }
+
+// Общий прайс уже виден, а сверки у пользователя ещё нет (новый участник или первый вход после включения общего Альянса) —
+// считаем сразу при открытии страницы, не дожидаясь сбора.
+export async function ensureMatched(owner: string) {
+  await ensureSchema();
+  const [r] = await sql.query(
+    `select exists (select 1 from pmatches where owner = $1) as has, exists (select 1 from ${CAT} c) as cat`, [owner]);
+  if (r.cat && !r.has) await recompute(owner, { full: true }).catch(() => null);
+}

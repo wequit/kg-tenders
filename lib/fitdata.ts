@@ -1,5 +1,6 @@
 import { sql, ensureSchema } from './db';
 import { memo } from './memo';
+import { ensureMatched } from './matchrun';
 import { classify, lookReason, TECH_SQL, NOT_TECH_SQL, LOOK_OKGZ_SQL, type FitKind, type LookWhy, type MatchRow } from './fit';
 
 export type FitTender = MatchRow & {
@@ -13,6 +14,7 @@ export type FitTender = MatchRow & {
 export function loadFit(owner: string): Promise<FitTender[]> { return memo(`fit:${owner}`, 60e3, () => loadFitNow(owner)); }
 async function loadFitNow(owner: string): Promise<FitTender[]> {
   await ensureSchema();
+  await ensureMatched(owner);
   const rows = await sql.query(
     `select t.id, t.title, t.org, t.region, t.amount::float8 as amount, t.deadline, t.published_at, t.source,
             coalesce(k.status, 'new') as status, k.assignee, (t.details is not null) as has_details, (m.tender_id is not null) as has_match,
