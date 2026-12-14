@@ -7,6 +7,7 @@ import { FIT } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtBig } from '@/lib/fmt';
 import { sql } from '@/lib/db';
+import { CAT } from '@/lib/shared';
 import { OKGZ, SOURCES } from '@/lib/dict';
 import { BarList as Chart, Donut, Columns as Cols, type Bar } from '@/components/charts';
 import { PageHead, Tile } from '@/components/ui';
@@ -22,7 +23,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   if (!me) redirect('/login');
   const { scope = 'all' } = await searchParams;
   const market = await memo(`market:${scope}`, 120e3, () => marketData(scope === 'profile'));
-  const [{ n: catalog }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [me.tg_id]);
+  const [{ n: catalog }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [me.tg_id]);
   const all = await loadFit(me.tg_id);
   const good = all.filter((t) => t.kind === 'fit' || t.kind === 'maybe');
   const pr = (t: (typeof all)[number]) => Math.max(t.profit || 0, t.profit_est || 0);

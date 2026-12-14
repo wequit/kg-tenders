@@ -5,6 +5,7 @@ import { tgSend } from './users';
 import { fmtMoney, fmtDate } from './fmt';
 import { buildIndex, computeTender, summarize, DEFAULT_SETTINGS, type CatItem, type Index, type Settings, type TDetails } from './match';
 import { clean } from './costs';
+import { CAT } from './shared';
 
 // Прайсы, настройки, ручной выбор и сверка — у каждого пользователя свои (owner = его id).
 export async function getSettings(owner: string): Promise<Settings> {
@@ -20,7 +21,10 @@ export async function saveSettings(owner: string, v: Settings) {
 // У кого загружены прайсы — для них сборщик пересчитывает сверку.
 export async function priceOwners(): Promise<string[]> {
   await ensureSchema();
-  return (await sql.query('select distinct owner::text as o from pprice_files')).map((r) => r.o as string);
+  // Если есть общий прайс — сверка нужна каждому участнику команды, даже без своих прайсов.
+  return (await sql.query(
+    `select distinct owner::text as o from pprice_files
+     union select u.tg_id::text from users u where u.role in ('admin', 'member') and exists (select 1 from shared_prices)`)).map((r) => r.o as string);
 }
 // Для запросов по ключу (Claude, выгрузки) без указания владельца — первый админ.
 export async function defaultOwner(): Promise<string> {
@@ -34,7 +38,7 @@ async function loadIndexNow(owner: string, s?: Settings): Promise<Index> {
   await ensureSchema();
   const settings = s || (await getSettings(owner));
   const rows = await sql.query(
-    'select key, supplier, city, lead_days, category, name, code, brand, price::float8 as price, currency, stock, warranty from pcatalog where owner = $1', [owner]);
+    `select key, supplier, city, lead_days, category, name, code, brand, price::float8 as price, currency, stock, warranty from ${CAT} c`, [owner]);
   return buildIndex(rows as CatItem[], settings);
 }
 

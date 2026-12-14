@@ -3,6 +3,7 @@ import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
 import { getSettings, recompute } from '@/lib/matchrun';
 import { loadFit } from '@/lib/fitdata';
+import { CAT } from '@/lib/shared';
 
 
 export const maxDuration = 60;
@@ -14,11 +15,16 @@ export async function GET() {
   if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
   const o = me.tg_id;
+  // Свои прайсы и общие (если своего прайса этого поставщика нет) — общий помечен shared.
   const files = await sql.query(
-    `select p.*, (select count(*)::int from pcatalog c where c.owner = p.owner and c.supplier = p.supplier) as in_catalog
-     from pprice_files p where p.owner = $1 order by supplier`, [o]);
+    `select p.*, (select count(*)::int from pcatalog c where c.owner = p.owner and c.supplier = p.supplier) as in_catalog,
+            (p.owner <> $1) as shared, exists (select 1 from shared_prices s where s.owner = p.owner and s.supplier = p.supplier) as is_shared
+     from pprice_files p
+     where p.owner = $1 or (exists (select 1 from shared_prices s where s.owner = p.owner and s.supplier = p.supplier)
+       and not exists (select 1 from pprice_files o where o.owner = $1 and o.supplier = p.supplier))
+     order by supplier`, [o]);
   const settings = await getSettings(o);
-  const [{ n }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [o]);
+  const [{ n }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [o]);
   const [m] = await sql.query(
     `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from pmatches where owner = $1`, [o]);
   const fit: Record<string, number> = {};
@@ -61,6 +67,13 @@ export async function POST(req: NextRequest) {
     [supplier, file, list.length, date || null, me.name, me.tg_id]);
   if (append) await sql.query('update pprice_files set rows = (select count(*) from pcatalog where owner = $1 and supplier = $2) where owner = $1 and supplier = $2', [me.tg_id, supplier]);
   if (!doRecompute) return NextResponse.json({ ok: true, saved: list.length });
+  // Альянс — общий для команды: его новая версия, загруженная админом, становится общей.
+  if (supplier === 'Альянс' && me.role === 'admin')
+    await sql.query('insert into shared_prices (supplier, owner) values ($1, $2) on conflict (supplier) do update set owner = $2', [supplier, me.tg_id]);
+  // Общий прайс обновился — у остальных сверка пересчитается целиком при ближайшем сборе.
+  await sql.query(
+    `update pmatches set computed_at = '-infinity' where owner <> $1 and exists (select 1 from shared_prices s where s.owner = $1 and s.supplier = $2)`,
+    [me.tg_id, supplier]);
   const run = await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true });
   return NextResponse.json({ ok: true, saved: list.length, run });
 }
