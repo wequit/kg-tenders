@@ -222,6 +222,16 @@ export function tzFor(it: TItem, lot: TLot | undefined, d: TDetails | undefined)
   return tzWindow(lot?.tz || '', it, lot?.name, others, (lot?.items || []).length === 1) || tzWindow(d?.tz || '', it, lot?.name, others);
 }
 
+// Слова назначения в названии позиции («холодильник для медицинских отходов», «фармацевтический», «лабораторный»):
+// это другой товар, чем бытовой с тем же первым словом. Если такое слово есть в первых словах названия,
+// а в названии из прайса его нет — позиция не «похожая». Пример: ЦСМ №8, холодильник для медотходов → бытовые Midea.
+const PURPOSE: RegExp[] = [/медицин/, /фармац/, /лаборатор/, /вакцин/, /(?<![а-я])отход/, /взрывозащ/, /ветеринар/, /стоматолог/, /бактерицид/];
+function purposeMiss(spec: string, name: string) {
+  const head = normText(spec).split(/\s+/).slice(0, 6).join(' ');
+  const low = normText(name);
+  return PURPOSE.some((re) => re.test(head) && !re.test(low));
+}
+
 export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single: boolean, pick?: string, lotName?: string, extra = ''): ItemMatch {
   const text0 = itemText(it);
   const text = extra ? `${text0}\n${extra}` : text0;
@@ -271,7 +281,8 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const pool = new Set<Entry>();
   for (const h of heads) for (const e of idx.byHead.get(h) || []) pool.add(e);
   // Если в ТЗ есть характеристики — берём только позиции, которые им не уступают, и сначала самые дешёвые из полностью подходящих.
-  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05))
+  const purpose = `${it.spec || ''} ${single ? lotName || '' : ''}`;
+  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05) && !purposeMiss(purpose, `${e.category || ''} ${e.name}`))
     .map((e) => ({ e, w: wscore(e), c: compare(need, e.params) }))
     .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)));
   const full = (x: (typeof scored)[number]) => needList >= 1 && x.c.ok.length === needList;
