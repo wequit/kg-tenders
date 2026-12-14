@@ -61,6 +61,7 @@ let tradeN = 0, tradeErr = 0, govErr = 0;
 async function tradeDetails(extId) {
   tradeN++;
   tradeJar ??= tradeLogin().then((j) => { console.log('trade: вход выполнен'); return j; }, (e) => { console.log('trade:', e.message); throw e; });
+  if (tradeN <= 3) console.log('trade: тендер', extId, new Date().toISOString().slice(11, 19));
   try {
     return await jsfDetails('trade.okmot.kg', extId, { jar: await tradeJar, pageUrl: `${TRADE}/sobs/view/bid/short_info.xhtml?id=${extId}` });
   } catch (e) { if (tradeErr++ < 3) console.log('trade: ошибка', extId, String(e.message || e).slice(0, 160)); throw e; }
@@ -228,7 +229,7 @@ async function main() {
   const flush = async () => {
     if (!done.length) return;
     const batch = done.splice(0);
-    const r = await fetch(`${SITE}/api/details`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ items: batch }) });
+    const r = await fetch(`${SITE}/api/details`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` }, body: JSON.stringify({ items: batch }), signal: AbortSignal.timeout(60000) });
     console.log('отправлено', batch.length, r.status);
   };
   const queue = [...list];
@@ -256,7 +257,7 @@ async function main() {
     }
   };
   // Страховка: через DETAILS_MINUTES + 4 мин отправляем собранное и выходим, даже если какой-то запрос завис.
-  const hard = setTimeout(async () => { console.log('подробности: время вышло, отправляю собранное'); await flush().catch(() => {}); process.exit(0); },
+  const hard = setTimeout(async () => { console.log('подробности: время вышло, отправляю собранное'); setTimeout(() => process.exit(0), 90e3); await flush().catch(() => {}); process.exit(0); },
     DEADLINE - Date.now() + 4 * 60e3);
   hard.unref();
   await Promise.all(Array.from({ length: 6 }, worker));

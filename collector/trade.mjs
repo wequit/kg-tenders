@@ -21,12 +21,15 @@ export class Jar {
 }
 
 // Запрос с ручными редиректами (куки из промежуточных ответов не теряются). Возвращает текст и конечный адрес.
+let reqN = 0;
 export async function req(url, jar, opts = {}) {
   for (let hop = 0; hop < 10; hop++) {
     const res = await fetch(url, { ...opts, headers: {
       'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
       ...(jar ? { Cookie: jar.header } : {}), ...(opts.headers || {}) }, redirect: 'manual', signal: AbortSignal.timeout(90000) });
     jar?.take(res);
+    // Первые запросы — в журнал (только адрес и код ответа, без кук и данных формы).
+    if (reqN++ < 12) console.log('trade:', opts.method || 'GET', new URL(url).pathname, res.status);
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc) { url = new URL(loc, url).href; opts = {}; continue; }
     if (!res.ok) {
