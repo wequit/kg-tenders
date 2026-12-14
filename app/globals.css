@@ -877,3 +877,10 @@ a.brow:hover .lbl { color: var(--accent); }
 .calc { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px 14px; }
 .calc > *, .calc label { min-width: 0; }
 .calc input { width: 100%; min-width: 0; box-sizing: border-box; padding: 6px 8px; }
+
+/* Калькулятор: раскладка не прыгает при вводе */
+.calc { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 720px) { .calc { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.calc b { font-variant-numeric: tabular-nums; }
+.calc small { min-height: 1.3em; }
+.calc-save { min-height: 1.6em; }
