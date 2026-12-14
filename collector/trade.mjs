@@ -23,11 +23,17 @@ export class Jar {
 // Запрос с ручными редиректами (куки из промежуточных ответов не теряются). Возвращает текст и конечный адрес.
 export async function req(url, jar, opts = {}) {
   for (let hop = 0; hop < 10; hop++) {
-    const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...(opts.headers || {}) }, redirect: 'manual', signal: AbortSignal.timeout(90000) });
+    const res = await fetch(url, { ...opts, headers: {
+      'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+      ...(jar ? { Cookie: jar.header } : {}), ...(opts.headers || {}) }, redirect: 'manual', signal: AbortSignal.timeout(90000) });
     jar?.take(res);
     const loc = res.headers.get('location');
     if (res.status >= 300 && res.status < 400 && loc) { url = new URL(loc, url).href; opts = {}; continue; }
-    if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+    if (!res.ok) {
+      // Текст ошибки портала — чтобы понять причину по журналу (без кук и паролей).
+      const body = (await res.text().catch(() => '')).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+      throw new Error(`${url} -> HTTP ${res.status}${body ? `: ${body}` : ''}`);
+    }
     return { text: await res.text(), url };
   }
   throw new Error(`${url}: слишком много редиректов`);
