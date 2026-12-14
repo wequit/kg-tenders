@@ -1,10 +1,34 @@
 name: Сбор тендеров
 on:
   schedule:
-    - cron: '0 1,4,7,10,13 * * *'   # 7:00, 10:00, 13:00, 16:00, 19:00 по Бишкеку
+    # Не ровно в начало часа: в :00 у GitHub пик, плановые запуски там часто пропускаются.
+    - cron: '17 1,4,7,10,13 * * *'  # 7:17, 10:17, 13:17, 16:17, 19:17 по Бишкеку
+    # Запасные: сработают, только если за последние 2,5 часа успешного сбора не было.
+    - cron: '47 2,5,8,11,14 * * *'  # 8:47, 11:47, 14:47, 17:47, 20:47 по Бишкеку
   workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
 jobs:
+  guard:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ] || [ "${{ github.event.schedule }}" != "47 2,5,8,11,14 * * *" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(gh api "repos/${{ github.repository }}/actions/workflows/collect.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].created_at // empty' || true)
+          age=$(( $(date +%s) - $(date -d "${last:-1970-01-01T00:00:00Z}" +%s) ))
+          echo "последний успешный сбор: ${last:-нет}, $((age/60)) мин назад"
+          if [ "$age" -gt 9000 ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
   collect:
+    needs: guard
+    if: needs.guard.outputs.run == 'true'
     runs-on: ubuntu-latest
     environment: INGEST_TOKEN   # ключ лежит в окружении с этим именем
     timeout-minutes: 30
