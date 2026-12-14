@@ -44,7 +44,11 @@ class Jar {
 async function http(url, { jar, method = 'GET', body, headers = {} } = {}) {
   const res = await fetch(url, { method, body, headers: { 'User-Agent': UA, ...(jar ? { Cookie: jar.header } : {}), ...headers }, signal: AbortSignal.timeout(60000) });
   jar?.take(res);
-  if (!res.ok) throw new Error(`${url} -> HTTP ${res.status}`);
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    const why = (body.match(/<title>([^<]*)<\/title>/i)?.[1] || body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 160)).trim();
+    throw new Error(`${url} -> HTTP ${res.status}${why ? ` (${why})` : ''}`);
+  }
   return res.text();
 }
 
@@ -52,7 +56,13 @@ async function http(url, { jar, method = 'GET', body, headers = {} } = {}) {
 async function jsfDetails(host, extId) {
   const jar = new Jar();
   const pageUrl = `https://${host}/popp/view/order/view.xhtml?id=${extId}`;
-  const h = await http(pageUrl, { jar });
+  let h;
+  try { h = await http(pageUrl, { jar }); } catch (e) {
+    // zakupki.gov.kg часто отдаёт 500 на карточку без сессии: открываем список (ставит куки) и пробуем ещё раз.
+    if (!/HTTP 5\d\d/.test(String(e.message))) throw e;
+    await http(`https://${host}/popp/view/order/list.xhtml`, { jar }).catch(() => {});
+    h = await http(pageUrl, { jar, headers: { Referer: `https://${host}/popp/view/order/list.xhtml` } });
+  }
   const fields = {};
   for (const m of h.matchAll(/<span class="label">([^<]+)<\/span>\s*<span class="text">([\s\S]*?)<\/span>\s*<\/div>/g)) fields[decode(m[1])] = decode(m[2]);
   // адрес и телефон организации
