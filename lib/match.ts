@@ -394,6 +394,21 @@ export function goppKind(text: string | null | undefined): Flags['gopp'] {
   return 'money';
 }
 
+// ГОПП из текста приглашения / ТЗ / требований, когда на портале отдельного поля нет (zakupki.okmot.kg).
+// ГОИД (обеспечение исполнения договора) — другое, его не берём. Пустой шаблон «в виде ____ (банковской гарантии, денежными…)» — пропускаем.
+const GOPP_TXT = /(гопп|гарантийн[а-я]* обеспечени[а-я]* (предложени[а-я]*|конкурсн[а-я]* заявк[а-я]*|заявк[а-я]*))[^.;\n]{0,160}/gi;
+export function goppFromText(text: string): { kind: Flags['gopp']; text: string } | null {
+  let money: string | null = null;
+  for (const m of text.matchAll(GOPP_TXT)) {
+    const w = m[0];
+    if (/_{3,}/.test(w)) continue;
+    if (/не требуется|не предусмотр|не устанавлива|отсутству|без гопп/i.test(w)) return { kind: 'none', text: w.trim() };
+    if (/деклар/i.test(w)) return { kind: 'declaration', text: w.trim() };
+    if (!money && /денежн|банковск|гаранти[яи] банк|\d+([.,]\d+)?\s*%/i.test(w)) money = w.trim();
+  }
+  return money ? { kind: 'money', text: money } : null;
+}
+
 const SAMPLE_RE = /образ(ец|цы|ца|цов|цам)(?![а-я])|предоставлени[ея] образ|демонстрац[а-я]+ (товара|образца)/i;
 // В файлах ТЗ «образец» бывает и в «образец заполнения», поэтому там ищем строже.
 const SAMPLE_TZ_RE = /(предостав|представ)[а-я]* образ|образ(ец|цы|цов) (товара|продукции)/i;
@@ -425,12 +440,14 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
   const all = [d.gopp, d.related, ...(d.quals || []).flatMap((q) => [q.title, q.req]), ...(d.lots || []).flatMap((l) => [l.name, l.condition, ...(l.items || []).map((i) => i.spec)])]
     .filter(Boolean).join('\n');
   const exp = (d.quals || []).find((q) => EXP_RE.test(`${q.title} ${q.req}`));
-  const gopp = goppKind(d.gopp);
+  const tzAll = [d.tz, ...(d.lots || []).flatMap((l) => [l.tz, ...(l.items || []).map((i) => i.tz)])].filter(Boolean).join('\n');
+  const fromText = d.gopp ? null : goppFromText(`${all}\n${tzAll}`);
+  const gopp = goppKind(d.gopp) ?? fromText?.kind ?? null;
   const workdays = workdaysUntil(deadline);
   const flags: Flags = {
-    gopp, gopp_text: d.gopp || null, workdays,
+    gopp, gopp_text: d.gopp || (fromText ? `из текста: ${fromText.text.slice(0, 160)}` : null), workdays,
     gopp_urgent: gopp === 'money' && workdays != null && workdays < s.goppDays,
-    sample: SAMPLE_RE.test(all) || SAMPLE_TZ_RE.test([d.tz, ...(d.lots || []).flatMap((l) => [l.tz, ...(l.items || []).map((i) => i.tz)])].filter(Boolean).join('\n')),
+    sample: SAMPLE_RE.test(all) || SAMPLE_TZ_RE.test(tzAll),
     experience: exp ? `${exp.title}: ${exp.req}`.replace(/\s+/g, ' ').slice(0, 300) : null,
     exp_need: null, exp_ok: null,
     // Последний день для перевода — только в будни (по Бишкеку), в выходные банк не переведёт.

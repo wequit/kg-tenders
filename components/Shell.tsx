@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { BgLayer } from './BgPicker';
+import Refresh from './Refresh';
 import type { Bg } from '@/lib/bg';
 
 const NAV: [string, string, string][] = [
@@ -57,7 +58,10 @@ export default function Shell({ user, isAdmin, guest = false, bg: bg0 = null, ch
       <div className="shell-main">
         <header className="hdr">
           {path.startsWith('/t/') ? <Back /> : <b className="hdr-title">{title}</b>}
-          <Theme />
+          <div className="hdr-tools">
+            {!guest && <Refresh />}
+            <Theme />
+          </div>
         </header>
         {children}
       </div>
