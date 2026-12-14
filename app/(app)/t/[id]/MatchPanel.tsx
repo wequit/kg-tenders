@@ -157,21 +157,21 @@ function Calc({ skey, cost, limit, markup, label, hint }: { skey: string; cost: 
     <div className="calc2">
       <div className="calc">
         <div><span>Закупка</span><b>{fmtMoney(cost)}</b></div>
-        {c.extra_fix > 0 && <div><span>Себестоимость</span><b>{fmtMoney(cost + c.extra_fix)}</b><small className="muted">закупка + доп. расходы</small></div>}
-        {c.tax_pct > 0 && <div><span>Налог в подаче</span><b>{fmtMoney(x.tax)}</b><small className="muted">{c.tax_pct}% от цены подачи</small></div>}
-        <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
-        <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
         <label>Доп. расходы, сом<NumInput step="100" min={0} value={c.extra_fix} onChange={(n) => setCost({ ...c, extra_fix: n })} /></label>
         <label>Налог, %<NumInput step="0.5" min={0} value={c.tax_pct} onChange={(n) => setCost({ ...c, tax_pct: n })} /></label>
+        <div><span>Себестоимость</span><b>{fmtMoney(cost + c.extra_fix)}</b><small className="muted">закупка + доп. расходы</small></div>
+        <label>Наценка, %<input type="number" step="0.5" value={pct} onChange={(e) => fromPct(e.target.value)} /></label>
+        <label>Цена подачи, сом<input type="number" value={bid} onChange={(e) => fromBid(e.target.value)} /></label>
+        <div><span>Налог в подаче</span><b>{fmtMoney(x.tax)}</b><small className="muted">{c.tax_pct}% от цены подачи</small></div>
         <div><span>Чистая прибыль</span><b className={x.net > 0 && !over ? 'good' : 'bad'}>{fmtMoney(x.net)}</b>
           {limit != null && <small className={over ? 'bad' : 'muted'}>{over ? `выше лимита${label ? ` (${label})` : ''} на ${fmtMoney(b - limit)}` : `до лимита ${fmtMoney(limit - b)}`}</small>}</div>
       </div>
-      {state && <div className="calc-hint">{state === 'saving' ? 'Сохраняю…' : 'Расчёт сохранён'}
+      <div className="calc-hint calc-save">{state === 'saving' ? 'Сохраняю…' : state === 'saved' ? 'Расчёт сохранён' : '\u00a0'}
         {state === 'saved' && <> · <button className="link small" onClick={async () => {
           await fetch('/api/calc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, k: skey, data: null }) });
           first.current = c.extra_fix !== base.extra_fix || c.tax_pct !== base.tax_pct || bid !== String(Math.round(bidAtMarkup(cost, markup, base)));
           setC(base); fromPct(String(Math.round(markup * 1000) / 10), base); setState('');
-        }}>Сбросить</button></>}</div>}
+        }}>Сбросить</button></>}</div>
       {hint?.bid != null && hint.stats && (
         <div className="calc-hint">
           Победители похожих лотов снижали цену на ~{Math.round(hint.stats.median * 100)}% от лимита ({hint.stats.n} договоров).
