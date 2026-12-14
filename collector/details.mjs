@@ -57,9 +57,13 @@ async function http(url, { jar, method = 'GET', body, headers = {} } = {}, tries
 // ---------- zakupki.gov.kg / zakupki.okmot.kg: страница view.xhtml + раскрытие лотов ----------
 // trade.okmot.kg: та же страница тендера в кабинете поставщика (short_info.xhtml), нужен вход — сессия одна на весь прогон.
 let tradeJar = null;
+let tradeN = 0, tradeErr = 0;
 async function tradeDetails(extId) {
-  tradeJar ??= tradeLogin();
-  return jsfDetails('trade.okmot.kg', extId, { jar: await tradeJar, pageUrl: `${TRADE}/sobs/view/bid/short_info.xhtml?id=${extId}` });
+  tradeN++;
+  tradeJar ??= tradeLogin().then((j) => { console.log('trade: вход выполнен'); return j; }, (e) => { console.log('trade:', e.message); throw e; });
+  try {
+    return await jsfDetails('trade.okmot.kg', extId, { jar: await tradeJar, pageUrl: `${TRADE}/sobs/view/bid/short_info.xhtml?id=${extId}` });
+  } catch (e) { if (tradeErr++ < 3) console.log('trade: ошибка', extId, String(e.message || e).slice(0, 160)); throw e; }
 }
 
 async function jsfDetails(host, extId, opts = {}) {
@@ -212,6 +216,8 @@ async function attachTz(d) {
   return d;
 }
 
+const withTimeout = (ms, p) => Promise.race([Promise.resolve(p), new Promise((_, rej) => setTimeout(() => rej(new Error(`дольше ${ms / 1000} с`)), ms).unref())]);
+
 // ---------- запуск ----------
 async function main() {
   if (!SITE || !TOKEN) throw new Error('Нужны SITE_URL и INGEST_TOKEN');
@@ -230,9 +236,10 @@ async function main() {
     while (queue.length && Date.now() < DEADLINE) {
       const t = queue.shift();
       try {
-        const d = t.source === 'goszakupki' ? await gzDetails(t.ext_id)
-          : t.source === 'gov' ? await jsfDetails('zakupki.gov.kg', t.ext_id).catch((e) => (tradeEnabled() ? tradeDetails(t.ext_id) : Promise.reject(e)))
-          : t.source === 'okmot' ? await jsfDetails('zakupki.okmot.kg', t.ext_id) : null;
+        // Один тендер — не дольше 3 минут (медленный портал не должен держать весь прогон).
+        const d = await withTimeout(180e3, t.source === 'goszakupki' ? gzDetails(t.ext_id)
+          : t.source === 'gov' ? jsfDetails('zakupki.gov.kg', t.ext_id).catch((e) => (tradeEnabled() ? tradeDetails(t.ext_id) : Promise.reject(e)))
+          : t.source === 'okmot' ? jsfDetails('zakupki.okmot.kg', t.ext_id) : null);
         if (!d) continue;
         await attachTz(d);
         if (!d.region) d.region = detectRegion(t.org, t.title);
@@ -245,9 +252,13 @@ async function main() {
       if (done.length >= 100) await flush();
     }
   };
+  // Страховка: через DETAILS_MINUTES + 4 мин отправляем собранное и выходим, даже если какой-то запрос завис.
+  const hard = setTimeout(async () => { console.log('подробности: время вышло, отправляю собранное'); await flush().catch(() => {}); process.exit(0); },
+    DEADLINE - Date.now() + 4 * 60e3);
+  hard.unref();
   await Promise.all(Array.from({ length: 6 }, worker));
   await flush();
-  console.log(`подробности: готово ${ok}, ошибок ${fail} ${JSON.stringify(fails)}, осталось ${queue.length}`);
+  console.log(`подробности: готово ${ok}, ошибок ${fail} ${JSON.stringify(fails)}, осталось ${queue.length}; через trade.okmot.kg: ${tradeN}, ошибок ${tradeErr}`);
 }
 // Функции нужны и ежедневной выгрузке для Claude (collector/daily.mjs): main запускаем только при прямом запуске файла.
 export { jsfDetails, gzDetails, attachTz, detectRegion };
