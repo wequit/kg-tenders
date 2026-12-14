@@ -55,7 +55,7 @@ jobs:
         if: always()
         timeout-minutes: 20
         # timeout убивает процесс, даже если он завис внутри (журнал шага тогда сохраняется).
-        run: timeout -s KILL 18m node collector/details.mjs
+        run: timeout -s KILL 17m node collector/details.mjs
         env:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}

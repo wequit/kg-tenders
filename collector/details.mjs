@@ -57,7 +57,7 @@ async function http(url, { jar, method = 'GET', body, headers = {} } = {}, tries
 // ---------- zakupki.gov.kg / zakupki.okmot.kg: страница view.xhtml + раскрытие лотов ----------
 // trade.okmot.kg: та же страница тендера в кабинете поставщика (short_info.xhtml), нужен вход — сессия одна на весь прогон.
 let tradeJar = null;
-let tradeN = 0, tradeErr = 0, govErr = 0;
+let tradeN = 0, tradeErr = 0, govErr = 0, dbg = 0;
 async function tradeDetails(extId) {
   tradeN++;
   tradeJar ??= tradeLogin().then((j) => { console.log('trade: вход выполнен'); return j; }, (e) => { console.log('trade:', e.message); throw e; });
@@ -71,6 +71,7 @@ async function jsfDetails(host, extId, opts = {}) {
   const jar = opts.jar || new Jar();
   const pageUrl = opts.pageUrl || `https://${host}/popp/view/order/view.xhtml?id=${extId}`;
   const h = await http(pageUrl, { jar });
+  if (dbg++ < 8) console.log('  страница', host, extId, h.length, 'байт');
   if (/\/uac\/|type="password"/.test(h) && host === 'trade.okmot.kg') throw new Error('trade: сессия вышла');
   const fields = {};
   for (const m of h.matchAll(/<span class="label">([^<]+)<\/span>\s*<span class="text">([\s\S]*?)<\/span>\s*<\/div>/g)) fields[decode(m[1])] = decode(m[2]);
@@ -233,9 +234,13 @@ async function main() {
     console.log('отправлено', batch.length, r.status);
   };
   const queue = [...list];
+  let started = 0;
+  // Раз в минуту — признак жизни (если строк нет, процесс завис внутри синхронного кода).
+  setInterval(() => console.log('…', new Date().toISOString().slice(11, 19), 'готово', ok, 'ошибок', fail, 'в очереди', queue.length), 60e3).unref();
   const worker = async () => {
     while (queue.length && Date.now() < DEADLINE) {
       const t = queue.shift();
+      if (++started <= 15) console.log('→', t.id, new Date().toISOString().slice(11, 19));
       try {
         // Один тендер — не дольше 3 минут (медленный портал не должен держать весь прогон).
         const d = await withTimeout(180e3, t.source === 'goszakupki' ? gzDetails(t.ext_id)
