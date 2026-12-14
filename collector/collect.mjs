@@ -4,6 +4,7 @@
 // Нужен Node 18+ (встроенный fetch). Зависимостей нет.
 
 import { writeFileSync } from 'node:fs';
+import { tradeEnabled, tradeLogin, collectTrade } from './trade.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 const NOW = Date.now();
@@ -159,6 +160,8 @@ const sources = {
   'zakupki.okmot.kg': () => collectJsf('okmot', 'zakupki.okmot.kg', 90),
   'goszakupki.okmot.kg': collectGoszakupki,
   'tenders.kg': collectTendersKg,
+  // Кабинет поставщика: те же тендеры, что zakupki.gov.kg (те же id). Нужен, когда старый портал падает. Только с логином.
+  ...(tradeEnabled() ? { 'trade.okmot.kg': async () => collectTrade(await tradeLogin(), 60) } : {}),
 };
 const only = process.argv.slice(2);
 const all = [];
@@ -174,6 +177,13 @@ for (const [name, fn] of Object.entries(sources)) {
     report[name] = { error: String(e.message || e) };
   }
   console.log(name, JSON.stringify(report[name]));
+}
+// Один тендер с двух порталов (gov и trade.okmot.kg) — одна запись: первая найденная (zakupki.gov.kg собирается раньше).
+{
+  const seen = new Set();
+  const uniq = all.filter((t) => { const k = `${t.source}:${t.ext_id}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (uniq.length !== all.length) console.log('дубли gov/trade убраны:', all.length - uniq.length);
+  all.splice(0, all.length, ...uniq);
 }
 writeFileSync('tenders.json', JSON.stringify(all, null, 1));
 

@@ -49,6 +49,8 @@ jobs:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+          TRADE_LOGIN: ${{ secrets.TRADE_LOGIN }}
+          TRADE_PASSWORD: ${{ secrets.TRADE_PASSWORD }}
       - name: Подробности по новым тендерам (лоты, товары, условия)
         if: always()
         run: node collector/details.mjs
@@ -56,6 +58,8 @@ jobs:
           NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
           SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+          TRADE_LOGIN: ${{ secrets.TRADE_LOGIN }}
+          TRADE_PASSWORD: ${{ secrets.TRADE_PASSWORD }}
       - name: Итоги завершённых тендеров (победители и цены договоров)
         if: always()
         timeout-minutes: 15

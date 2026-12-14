@@ -4,6 +4,7 @@
 
 import { pathToFileURL } from 'node:url';
 import { tzWanted, fetchTz } from './tzfiles.mjs';
+import { tradeEnabled, tradeLogin, TRADE } from './trade.mjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 const SITE = (process.env.SITE_URL || '').replace(/\/$/, '');
@@ -54,10 +55,18 @@ async function http(url, { jar, method = 'GET', body, headers = {} } = {}, tries
 }
 
 // ---------- zakupki.gov.kg / zakupki.okmot.kg: страница view.xhtml + раскрытие лотов ----------
-async function jsfDetails(host, extId) {
-  const jar = new Jar();
-  const pageUrl = `https://${host}/popp/view/order/view.xhtml?id=${extId}`;
+// trade.okmot.kg: та же страница тендера в кабинете поставщика (short_info.xhtml), нужен вход — сессия одна на весь прогон.
+let tradeJar = null;
+async function tradeDetails(extId) {
+  tradeJar ??= tradeLogin();
+  return jsfDetails('trade.okmot.kg', extId, { jar: await tradeJar, pageUrl: `${TRADE}/sobs/view/bid/short_info.xhtml?id=${extId}` });
+}
+
+async function jsfDetails(host, extId, opts = {}) {
+  const jar = opts.jar || new Jar();
+  const pageUrl = opts.pageUrl || `https://${host}/popp/view/order/view.xhtml?id=${extId}`;
   const h = await http(pageUrl, { jar });
+  if (/\/uac\/|type="password"/.test(h) && host === 'trade.okmot.kg') throw new Error('trade: сессия вышла');
   const fields = {};
   for (const m of h.matchAll(/<span class="label">([^<]+)<\/span>\s*<span class="text">([\s\S]*?)<\/span>\s*<\/div>/g)) fields[decode(m[1])] = decode(m[2]);
   // адрес и телефон организации
@@ -128,7 +137,8 @@ async function jsfDetails(host, extId) {
     currency: fields['Валюта предложения поставщика'] || field(/валют/i),
     validity_days: fields['Срок действия предложений поставщиков'] || field(/срок действия (предложени|конкурсн|заяв)/i),
     // На zakupki.okmot.kg поле может называться иначе («…конкурсной заявки») — ищем по смыслу.
-    gopp: fields['Гарантийное обеспечение предложения поставщика'] || field(/гарантийн[а-я]* обеспечени[а-я]* (предложени|конкурсн|заявк)|гопп/i),
+    gopp: fields['Гарантийное обеспечение предложения поставщика'] || field(/гарантийн[а-я]* обеспечени[а-я]* (предложени|конкурсн|заявк)|гопп/i)
+      || (decode(h).match(/\(ГОПП\)\s*:?\s*([^\n]{1,160})/) || [])[1] || null,
     format: fields['Формат закупок'] || null,
     eval: fields['Способ оценки предложений'] || null,
     region: detectRegion(orgAddress, lots.map((l) => l.place).join(' ')),
@@ -138,7 +148,7 @@ async function jsfDetails(host, extId) {
 // Ссылки на файлы портала: popp/download?key=… с непустым ключом.
 function jsfLinks(html, base) {
   const out = [];
-  for (const m of html.matchAll(/<a[^>]*href="([^"]*popp\/download\?key=[^"&]+[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
+  for (const m of html.matchAll(/<a[^>]*href="([^"]*(?:popp|sobs)\/download\?key=[^"&]+[^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
     const name = decode(m[2]);
     if (name) out.push({ name, url: new URL(m[1].replace(/&amp;/g, '&'), base).href });
   }
@@ -221,7 +231,7 @@ async function main() {
       const t = queue.shift();
       try {
         const d = t.source === 'goszakupki' ? await gzDetails(t.ext_id)
-          : t.source === 'gov' ? await jsfDetails('zakupki.gov.kg', t.ext_id)
+          : t.source === 'gov' ? await jsfDetails('zakupki.gov.kg', t.ext_id).catch((e) => (tradeEnabled() ? tradeDetails(t.ext_id) : Promise.reject(e)))
           : t.source === 'okmot' ? await jsfDetails('zakupki.okmot.kg', t.ext_id) : null;
         if (!d) continue;
         await attachTz(d);
