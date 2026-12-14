@@ -34,7 +34,8 @@ export async function POST(req: NextRequest) {
   const me = await memberUser();
   if (!me) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   await ensureSchema();
-  const { supplier, file, date, rows } = (await req.json()) as { supplier: string; file: string; date?: string; rate?: number; rows: Row[] };
+  const { supplier, file, date, rows, append = false, recompute: doRecompute = true } = (await req.json()) as {
+    supplier: string; file: string; date?: string; rate?: number; rows: Row[]; append?: boolean; recompute?: boolean };
   if (!supplier || !Array.isArray(rows) || !rows.length) return NextResponse.json({ error: 'пустой прайс' }, { status: 400 });
   const seen = new Map<string, Row & { key: string }>();
   for (const r of rows) {
@@ -44,7 +45,8 @@ export async function POST(req: NextRequest) {
   }
   const list = [...seen.values()];
   // Удаляются только позиции этого поставщика в своих прайсах — перед загрузкой новой версии того же прайса.
-  await sql.query('delete from pcatalog where owner = $1 and supplier = $2', [me.tg_id, supplier]);
+  // Большой прайс приходит частями: первая заменяет старые позиции, следующие (append) добавляются.
+  if (!append) await sql.query('delete from pcatalog where owner = $1 and supplier = $2', [me.tg_id, supplier]);
   for (let i = 0; i < list.length; i += 1500) {
     await sql.query(
       `insert into pcatalog (owner, key, supplier, city, lead_days, category, name, code, brand, price, currency, stock, warranty)
@@ -57,6 +59,8 @@ export async function POST(req: NextRequest) {
     `insert into pprice_files (owner, supplier, file, rows, price_date, uploaded_by, uploaded_at) values ($6, $1, $2, $3, $4, $5, now())
      on conflict (owner, supplier) do update set file = $2, rows = $3, price_date = $4, uploaded_by = $5, uploaded_at = now()`,
     [supplier, file, list.length, date || null, me.name, me.tg_id]);
+  if (append) await sql.query('update pprice_files set rows = (select count(*) from pcatalog where owner = $1 and supplier = $2) where owner = $1 and supplier = $2', [me.tg_id, supplier]);
+  if (!doRecompute) return NextResponse.json({ ok: true, saved: list.length });
   const run = await recompute(me.tg_id, { origin: req.nextUrl.origin, full: true });
   return NextResponse.json({ ok: true, saved: list.length, run });
 }

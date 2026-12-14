@@ -44,42 +44,73 @@ export default function Prices() {
   useEffect(() => { load(); }, []);
   const runText = (r?: Run) => (r ? `Пересчитано тендеров: ${r.tenders}, позиций в каталоге: ${r.catalog}${r.notified ? `, отправлено в Telegram: ${r.notified}` : ''}.` : '');
 
+  // Ответ сервера может быть не JSON (413 — слишком большой запрос, 504 — таймаут Vercel): тогда пишем понятную причину.
+  async function post(body: unknown): Promise<{ ok: boolean; j: Record<string, any>; status: number }> {
+    const r = await fetch('/api/prices', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const text = await r.text();
+    let j: Record<string, any> = {};
+    try { j = JSON.parse(text); } catch {
+      j = { error: r.status === 413 ? 'файл слишком большой для одной отправки' : r.status === 504 ? 'сервер не успел ответить (таймаут)' : `ответ сервера ${r.status}` };
+    }
+    return { ok: r.ok, j, status: r.status };
+  }
+  // Большой прайс отправляем частями по 2000 позиций: первая часть заменяет старый прайс поставщика, остальные добавляются,
+  // пересчёт тендеров — после последней.
   async function send(file: string, p: { supplier: string; rows: PriceRow[]; date?: string; rate?: number }) {
-    const r = await fetch('/api/prices', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ supplier: p.supplier, file, date: p.date, rate: p.rate, rows: p.rows }) });
-    const j = await r.json();
-    say(r.ok ? `${p.supplier}: сохранено ${j.saved}. ${runText(j.run)}` : `${file}: ошибка — ${j.error || r.status}`);
+    const N = 2000;
+    let saved = 0;
+    for (let i = 0; i < p.rows.length; i += N) {
+      const last = i + N >= p.rows.length;
+      if (p.rows.length > N) say(`${p.supplier}: отправляю ${Math.min(i + N, p.rows.length)} из ${p.rows.length}…`);
+      const { ok, j } = await post({ supplier: p.supplier, file, date: p.date, rate: p.rate, rows: p.rows.slice(i, i + N), append: i > 0, recompute: last });
+      if (!ok) { say(`${file}: ошибка — ${j.error || 'неизвестная'}. Прайс не загружен полностью, попробуйте ещё раз.`); return; }
+      saved += j.saved || 0;
+      if (last) say(`${p.supplier}: сохранено ${saved}. ${runText(j.run)}`);
+    }
   }
 
   // Знакомые прайсы (VS Trade, Альянс, Al-Style) загружаются сразу, любой другой — после проверки колонок.
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy(true); setLog([]);
-    const { parseKnown, analyzePrice } = await import('@/lib/priceParse');
-    const todo: { file: string; g: Generic }[] = [];
-    for (const file of Array.from(files)) {
-      try {
-        say(`${file.name}: читаю…`);
-        const buf = await file.arrayBuffer();
-        const p = parseKnown(buf, file.name);
-        if (p) {
-          say(`${file.name}: это прайс ${p.supplier}, позиций ${p.rows.length}${p.rate ? `, курс ${p.rate}` : ''}${p.date ? `, от ${p.date}` : ''}. Загружаю…`);
-          await send(file.name, p);
-        } else {
-          todo.push({ file: file.name, g: analyzePrice(buf, file.name) });
-          say(`${file.name}: новый формат — проверьте колонки ниже и нажмите «Загрузить».`);
-        }
-      } catch (e) { say(`${file.name}: ${(e as Error).message}`); }
-    }
-    setPending(todo);
-    await load(); setBusy(false);
+    try {
+      say(`Выбрано файлов: ${files.length} (${Array.from(files).map((f) => f.name).join(', ')})`);
+      // После обновления сайта старая открытая страница не может подгрузить модуль чтения Excel — просим обновить страницу.
+      const mod = await import('@/lib/priceParse').catch(() => null);
+      if (!mod) { say('Не удалось загрузить модуль чтения Excel: сайт только что обновился. Обновите страницу (F5) и выберите файл ещё раз.'); return; }
+      const { parseKnown, analyzePrice } = mod;
+      const todo: { file: string; g: Generic }[] = [];
+      for (const file of Array.from(files)) {
+        try {
+          if (!/\.(xlsx?|xlsm|csv|ods)$/i.test(file.name)) { say(`${file.name}: это не Excel/CSV — нужен файл .xls, .xlsx или .csv.`); continue; }
+          if (!file.size) { say(`${file.name}: файл пустой.`); continue; }
+          say(`${file.name}: читаю (${Math.round(file.size / 1024)} КБ)…`);
+          const buf = await file.arrayBuffer();
+          const p = parseKnown(buf, file.name);
+          if (p) {
+            if (!p.rows.length) { say(`${file.name}: похоже на прайс ${p.supplier}, но позиций с ценой не нашлось — возможно, поменялся формат файла.`); continue; }
+            say(`${file.name}: это прайс ${p.supplier}, позиций ${p.rows.length}${p.rate ? `, курс ${p.rate}` : ''}${p.date ? `, от ${p.date}` : ''}. Загружаю…`);
+            await send(file.name, p);
+          } else {
+            todo.push({ file: file.name, g: analyzePrice(buf, file.name) });
+            say(`${file.name}: новый формат — проверьте колонки ниже и нажмите «Загрузить».`);
+          }
+        } catch (e) { say(`${file.name}: не получилось прочитать — ${(e as Error).message}`); }
+      }
+      setPending(todo);
+      await load();
+    } catch (e) {
+      say(`Ошибка: ${(e as Error).message}. Обновите страницу и попробуйте ещё раз.`);
+    } finally { setBusy(false); }
   }
   async function saveMapped(file: string, p: { supplier: string; rows: PriceRow[]; date: string }) {
     setBusy(true);
-    say(`${file}: загружаю ${p.rows.length} позиций как «${p.supplier}»…`);
-    await send(file, p);
-    setPending((x) => x.filter((y) => y.file !== file));
-    await load(); setBusy(false);
+    try {
+      say(`${file}: загружаю ${p.rows.length} позиций как «${p.supplier}»…`);
+      await send(file, p);
+      setPending((x) => x.filter((y) => y.file !== file));
+      await load();
+    } catch (e) { say(`${file}: ошибка — ${(e as Error).message}`); } finally { setBusy(false); }
   }
 
   async function save() {
@@ -131,7 +162,7 @@ export default function Prices() {
       <section className="panel">
         <h2>Загруженные прайсы</h2>
         <label className="drop">
-          <input type="file" multiple accept=".xls,.xlsx,.csv" style={{ display: 'none' }} disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
+          <input type="file" multiple accept=".xls,.xlsx,.xlsm,.csv,.ods,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" style={{ display: 'none' }} disabled={busy} onChange={(e) => { upload(e.target.files); e.target.value = ''; }} />
           {busy ? 'Работаю…' : 'Загрузить прайсы: Excel или CSV любого поставщика, можно несколько файлов сразу'}
         </label>
         {!!log.length && <div className="note-box">{log.map((l, i) => <div key={i}>{l}</div>)}</div>}
