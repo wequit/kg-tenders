@@ -14,7 +14,7 @@ import dynamic from 'next/dynamic';
 const MapPrice = dynamic(() => import('./MapPrice'), { ssr: false });   // с разбором xlsx — грузится только при новом формате
 import type { Generic, PriceRow } from '@/lib/priceParse';
 
-type File = { supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
+type File = { shared?: boolean; is_shared?: boolean; supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
 type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
 type Run = { tenders: number; catalog: number; notified: number; ms: number };
 
@@ -174,9 +174,10 @@ export default function Prices() {
           <tbody>
             {info?.files.map((f) => (
               <tr key={f.supplier}>
-                <td><b>{f.supplier}</b></td><td className="small">{f.file}</td><td>{f.in_catalog}</td><td>{f.price_date || '—'}</td>
+                <td><b>{f.supplier}</b>{(f.shared || f.is_shared) && <span className="muted small" title="Этот прайс видят все участники команды, если у них нет своего прайса этого поставщика"> · общий</span>}</td>
+                <td className="small">{f.file}</td><td>{f.in_catalog}</td><td>{f.price_date || '—'}</td>
                 <td className="small">{f.uploaded_by}, {fmtDateLong(f.uploaded_at)}</td>
-                <td><button className="link" onClick={() => remove(f.supplier)}>Удалить</button></td>
+                <td>{f.shared ? <span className="muted small">для всей команды</span> : <button className="link" onClick={() => remove(f.supplier)}>Удалить</button>}</td>
               </tr>
             ))}
             {!info && [0, 1, 2].map((i) => <tr key={i}><td colSpan={6}><Sk h={16} /></td></tr>)}

@@ -3,6 +3,7 @@ import { sql, ensureSchema } from '@/lib/db';
 import { ownerOf } from '@/lib/access';
 import { getSettings } from '@/lib/matchrun';
 import { priceSom } from '@/lib/match';
+import { CAT } from '@/lib/shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,7 +17,7 @@ export async function GET(req: NextRequest) {
   if (!words.length) return NextResponse.json([]);
   const where = words.map((_, i) => `(name || ' ' || coalesce(code, '')) ilike $${i + 2}`).join(' and ');
   const rows = await sql.query(
-    `select key, supplier, name, code, price::float8 as price, currency, lead_days, stock from pcatalog where owner = $1 and ${where} limit 40`,
+    `select key, supplier, name, code, price::float8 as price, currency, lead_days, stock from ${CAT} c where ${where} limit 40`,
     [owner, ...words.map((w) => `%${w.replace(/[%_]/g, '')}%`)]);
   const s = await getSettings(owner);
   return NextResponse.json(rows.map((r) => ({ ...r, som: priceSom(r as never, s) })).sort((a, b) => a.som - b.som));

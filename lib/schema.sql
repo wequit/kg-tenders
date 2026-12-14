@@ -277,3 +277,14 @@ create table if not exists calc_state (
   at timestamptz not null default now(),
   primary key (owner, tender_id, k)
 )
+;
+create table if not exists shared_prices (
+  supplier text primary key,          -- прайс этого поставщика общий для всей команды
+  owner bigint not null               -- чей загруженный прайс считается общим
+)
+;
+insert into shared_prices (supplier, owner)
+select 'Альянс', u.tg_id from users u
+where u.role = 'admin' and u.tg_id > 0 and exists (select 1 from pprice_files p where p.owner = u.tg_id and p.supplier = 'Альянс')
+order by u.created_at limit 1
+on conflict do nothing

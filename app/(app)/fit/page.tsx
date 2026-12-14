@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { memberUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
+import { CAT } from '@/lib/shared';
 import { loadFit } from '@/lib/fitdata';
 import { FIT, LOOK_WHY, type LookWhy } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
@@ -20,7 +21,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
   if (!me) redirect('/login');
   const { tab = 'fit', why } = await searchParams;
   const all = await loadFit(me.tg_id);
-  const [{ n: catalog }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [me.tg_id]);
+  const [{ n: catalog }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [me.tg_id]);
   const count = (k: string) => all.filter((t) => t.kind === k).length;
   const inTab = all.filter((t) => t.kind === tab);
   const whyCount = (w: string) => inTab.filter((t) => t.why === w).length;
