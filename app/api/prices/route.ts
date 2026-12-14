@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sql, ensureSchema } from '@/lib/db';
 import { memberUser } from '@/lib/auth';
-import { getSettings, recompute } from '@/lib/matchrun';
+import { getSettings, recompute, ensureMatched } from '@/lib/matchrun';
 import { loadFit } from '@/lib/fitdata';
 import { CAT } from '@/lib/shared';
 
@@ -25,6 +25,9 @@ export async function GET() {
      order by supplier`, [o]);
   const settings = await getSettings(o);
   const [{ n }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [o]);
+  // Общий прайс уже виден, а сверки у пользователя ещё нет (новый участник или первый вход после включения общего Альянса) —
+  // считаем сразу, не дожидаясь сбора.
+  await ensureMatched(o);
   const [m] = await sql.query(
     `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from pmatches where owner = $1`, [o]);
   const fit: Record<string, number> = {};
