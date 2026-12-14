@@ -1,0 +1,46 @@
+name: Выгрузка для утренней проверки Claude
+# Раз в день: все открытые тендеры + подробности и ТЗ товарных → ветка daily-data (один коммит, перезаписывается).
+# Claude в 8:00 по Бишкеку читает её и сам сверяет с прайсами, независимо от сайта.
+on:
+  schedule:
+    - cron: '37 0 * * *'   # 6:37 по Бишкеку
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    environment: INGEST_TOKEN
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Промежуточный сертификат для okmot.kg
+        run: |
+          curl -sSfL http://crt.sectigo.com/SectigoPublicServerAuthenticationCAOVR36.crt -o /tmp/sectigo.crt
+          openssl x509 -inform DER -in /tmp/sectigo.crt -out /tmp/sectigo.pem 2>/dev/null || cp /tmp/sectigo.crt /tmp/sectigo.pem
+      - name: Прошлая выгрузка (кэш подробностей)
+        run: |
+          mkdir -p daily
+          git fetch --depth 1 origin daily-data && git --work-tree=daily checkout FETCH_HEAD -- . || echo "первая выгрузка"
+          git reset -q
+      - name: Все открытые тендеры с порталов
+        run: node collector/collect.mjs || echo "часть порталов с ошибкой"
+        env:
+          NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
+      - name: Подробности, ТЗ и что нашёл сайт
+        run: node collector/daily.mjs daily
+        env:
+          NODE_EXTRA_CA_CERTS: /tmp/sectigo.pem
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+      - name: Записать в ветку daily-data
+        run: |
+          cd daily
+          git init -q -b daily-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Выгрузка $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" daily-data
