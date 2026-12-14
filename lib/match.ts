@@ -50,7 +50,7 @@ function normText(s: string) {
 // Код модели: латиница + цифры, не характеристика вроде 16gb, 1920x1080, ddr4, usb3.
 // Стандарты и протоколы — тоже не модели: 802.11be/ax/ac, 802.3at/af, IEEE…, ISO/ГОСТ, IPv6, WPA3, H.265, DVB-T2, 1000Base-T,
 // скорости Wi-Fi AX3000/BE3600. Иначе «802.11be» в ТЗ находит в прайсе неттоп с Wi-Fi 7 по «коду» 80211be.
-const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps)|\d+x\d+.*|\d+x[a-z]+.*|(emt|cores|threads|ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|be|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h|ipv|wpa|aes|sha|rsa|tls|ssl|hevc|mpeg|jpeg|ipx)\d.*|(802|8021|8023|80211)\d*[a-z]*|(ieee|iso|gost|dvb|bluetooth|wifi)[a-z0-9]*|\d+g?base[a-z0-9]*)$/;
+const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps|rpm|mts|mt)|\d+x\d+.*|\d+x[a-z]+.*|(emt|cores|threads|ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|be|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h|ipv|wpa|aes|sha|rsa|tls|ssl|hevc|mpeg|jpeg|ipx)\d.*|(802|8021|8023|80211)\d*[a-z]*|pc\d{1,2}\d{4,5}[a-z]*|(ieee|iso|gost|dvb|bluetooth|wifi)[a-z0-9]*|\d+g?base[a-z0-9]*)$/;
 const isModel = (x: string) => x.length >= 4 && /[a-z]/.test(x) && /\d/.test(x) && !/[а-я]/.test(x) && !GENERIC.test(x);
 const stem = (w: string) => (/[а-я]/.test(w) ? w.slice(0, 6) : w);
 
@@ -71,10 +71,29 @@ export function tokenize(s: string) {
 }
 // Первое русское слово названия товара — его «тип» (Монитор, Картридж, Ноутбук…).
 const HEAD_SKIP = new Set(['компле', 'набор', 'запасн', 'расход', 'издели', 'оборуд', 'устрой', 'прочие', 'прочее', 'электр', 'технич', 'товар', 'поставк', 'приобр', 'закупк', 'оргтех']);
-const headStem = (name: string) => {
+export const headStem = (name: string) => {
   for (const m of normText(name).match(/[а-я]{3,}/g) || []) { const st = stem(m); if (!STOP.has(m) && !HEAD_SKIP.has(st)) return st; }
   return null;
 };
+
+// Комплектующие называют по-разному: «Оперативная память DDR5…», «Модуль памяти…», «DDR5 16GB Kingston…».
+// Для них тип — общий ключ (#ram, #ssd…), по началу названия или по категории прайса.
+const KINDS: [string, RegExp, RegExp | null][] = [
+  ['#ram', /^(модул[а-я]* (оперативн[а-я]* )?памят|оперативн[а-я]* памят|памят[ьи] (озу|ram|ddr|dimm)|озу|ram|dimm|so-?dimm|ddr\d)/, /модул[а-я]* памят|\/\s*память|оперативн[а-я]* памят/],
+  ['#ssd', /^((твердотельн[а-я]* )?(ssd|твердотельн)|накопител[а-я]* ssd|ssd)/, /ssd/],
+  ['#hdd', /^(жестк[а-я]* диск|hdd|винчестер)/, /жестк[а-я]* диск|hdd/],
+  ['#cpu', /^(процессор|cpu)/, /процессор/],
+  ['#mb', /^(материнск|системн[а-я]* плат)/, /материнск/],
+  ['#gpu', /^(видеокарт|графическ[а-я]* (карт|адаптер))/, /видеокарт/],
+  ['#psu', /^блок[а-я]* питани/, /блок[а-я]* питани/],
+];
+export function kindOf(name: string, category?: string | null): string | null {
+  const t = normText(name).replace(/^[^a-zа-я0-9]+/, '');
+  for (const [k, re] of KINDS) if (re.test(t)) return k;
+  const c = normText(category || '');
+  if (c) for (const [k, , cre] of KINDS) if (cre && cre.test(c) && !/ноутбук|моноблок|компьютер|сервер|планшет/.test(t.slice(0, 30))) return k;
+  return null;
+}
 
 // ---------- индекс каталога ----------
 type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; wsum: number; params: Params };
@@ -86,7 +105,7 @@ export function buildIndex(cat: CatItem[], s: Settings): Index {
     const { words, models } = tokenize(`${c.name} ${c.code || ''}`);
     if (c.code) { const m = c.code.toLowerCase().replace(/[-./+\s]/g, ''); if (isModel(m)) models.add(m); }
     for (const w of words) df.set(w, (df.get(w) || 0) + 1);
-    return { ...c, som: priceSom(c, s), words, models, head: headStem(c.name), wsum: 0, params: extractParams(c.name) };
+    return { ...c, som: priceSom(c, s), words, models, head: kindOf(c.name, c.category) || headStem(c.name), wsum: 0, params: extractParams(c.name) };
   });
   const N = items.length || 1;
   const idf = (w: string) => Math.log(1 + N / (df.get(w) || 1));
@@ -231,7 +250,8 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
     return { text: text0.slice(0, 400), qty: qty0, unit: it.unit || null, limit: it.price || null, ...flags, cands: [], need: [], status: 'none', chosen: null };
   }
   // Тип товара: первое значимое слово из ТЗ, из названия по ОКГЗ и из названия лота.
-  const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null].filter(Boolean) as string[]);
+  const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null,
+    kindOf(REF_RE.test(it.spec || '') ? '' : it.spec || ''), kindOf(okgzName(it.okgz))].filter(Boolean) as string[]);
   const qty = it.qty && it.qty > 0 ? it.qty : 1;
   const limit = it.price && it.price > 0 ? it.price : single && lotLimit ? lotLimit / qty : null;
   // Сборка ПК по частям в одной позиции: считаем сумму частей, а не одну деталь как весь товар.
@@ -271,7 +291,21 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const pool = new Set<Entry>();
   for (const h of heads) for (const e of idx.byHead.get(h) || []) pool.add(e);
   // Если в ТЗ есть характеристики — берём только позиции, которые им не уступают, и сначала самые дешёвые из полностью подходящих.
-  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05))
+  // Поколение памяти (DDR4 ≠ DDR5) — должно совпадать, если указано и в ТЗ, и в прайсе.
+  const ddr = [...words].filter((w) => /^(lp)?ddr\d$/.test(w));
+  // Память: частота не ниже требуемой и тот же форм-фактор (SO-DIMM для ноутбуков ≠ DIMM).
+  const memHz = (t: string) => { const m = normText(t).match(/(?<![\d.])(\d{4})\s*(mhz|мгц|mt\/?s|mts)/); return m ? +m[1] : null; };
+  const sodimm = (t: string) => /so-?dimm|sodimm|для ноутбук/i.test(t);
+  const hzNeed = heads.has('#ram') ? memHz(text) : null;
+  const ddrOk = (e: Entry) => {
+    const d = [...e.words].filter((w) => /^(lp)?ddr\d$/.test(w));
+    if (ddr.length && d.length && !d.some((w) => ddr.includes(w))) return false;
+    if (e.head !== '#ram') return true;
+    if (sodimm(text) !== sodimm(e.name)) return false;
+    const hz = memHz(e.name);
+    return !hzNeed || !hz || hz >= hzNeed;
+  };
+  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05) && ddrOk(e))
     .map((e) => ({ e, w: wscore(e), c: compare(need, e.params) }))
     .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)));
   const full = (x: (typeof scored)[number]) => needList >= 1 && x.c.ok.length === needList;
