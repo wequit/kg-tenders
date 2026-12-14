@@ -43,7 +43,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   const left = daysLeft(t.deadline);
   const conds: [string, unknown][] = [
     ['Способ закупки', t.method], ['Вид', t.kind], ['Формат', d.format], ['Оценка', d.eval], ['Валюта предложения', d.currency],
-    ['Срок действия предложения, дней', d.validity_days], ['Гарантийное обеспечение (ГОПП)', d.gopp], ['Оплата', d.payment],
+    ['Срок действия предложения, дней', d.validity_days], ['Гарантийное обеспечение (ГОПП)', d.gopp || match?.flags.gopp_text || 'не указано на портале — смотрите приглашение и ТЗ'], ['Оплата', d.payment],
     ['Аванс', d.prepayment], ['Гарантия на товар', d.guarantee], ['Сопутствующие услуги', d.related], ['Категория', t.category],
   ];
 

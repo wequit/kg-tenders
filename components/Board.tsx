@@ -388,11 +388,11 @@ function MatchLine({ t }: { t: Tender }) {
   const fl = t.flags;
   const p = t.profit || 0, pe = t.profit_est || 0, pp = t.profit_part || 0;
   const flags = fl ? [
-    fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp_today ? ['hot', 'ГОПП: перевести сегодня'] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : null,
+    fl.gopp_urgent ? ['hot', `ГОПП деньгами, ${fl.workdays ?? 0} раб. дн.`] : fl.gopp_today ? ['hot', 'ГОПП: перевести сегодня'] : fl.gopp === 'money' ? ['warm', 'ГОПП деньгами'] : fl.gopp === 'declaration' ? ['ok', 'ГОПП декларацией'] : fl.gopp === 'none' ? ['ok', 'ГОПП: нет'] : ['neutral', 'ГОПП: не указан'],
     fl.sample ? ['warm', 'Образец'] : null,
     fl.slow_supplier ? ['warm', 'Срок поставки короткий'] : null,
   ].filter(Boolean) as [string, string][] : [];
-  const tone = (c: string): Tone => (c === 'hot' ? 'hot' : c === 'warm' ? 'warn' : 'info');
+  const tone = (c: string): Tone => (c === 'hot' ? 'hot' : c === 'warm' ? 'warn' : c === 'neutral' ? 'neutral' : 'info');
   if (!t.items_total && !flags.length) return null;
   return (
     <div className="match-line">
