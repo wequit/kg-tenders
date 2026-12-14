@@ -114,7 +114,7 @@ export default function Prices() {
         {info && !!info.catalog && (
           <>
             <div className="tabs">
-              {(['fit', 'maybe', 'partial', 'over', 'few', 'none', 'empty', 'nodata'] as const).map((k) => (
+              {(['fit', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const).map((k) => (
                 <Link key={k} className="tab" href={`/fit?tab=${k}`} title={k === 'nodata' ? 'Подробности по тендеру ещё не собраны' : FIT[k].hint}>
                   <b>{info.fit[k] || 0}</b><span>{k === 'nodata' ? 'Нет данных' : FIT[k].name}</span>
                 </Link>

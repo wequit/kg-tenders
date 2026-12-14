@@ -48,7 +48,9 @@ function normText(s: string) {
     .replace(/(\d+)\s*(стр|страниц)[а-я]*/g, '$1стр');
 }
 // Код модели: латиница + цифры, не характеристика вроде 16gb, 1920x1080, ddr4, usb3.
-const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps)|\d+x\d+.*|\d+x[a-z]+.*|(emt|cores|threads|ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h)\d.*)$/;
+// Стандарты и протоколы — тоже не модели: 802.11be/ax/ac, 802.3at/af, IEEE…, ISO/ГОСТ, IPv6, WPA3, H.265, DVB-T2, 1000Base-T,
+// скорости Wi-Fi AX3000/BE3600. Иначе «802.11be» в ТЗ находит в прайсе неттоп с Wi-Fi 7 по «коду» 80211be.
+const GENERIC = /^(\d+(\.\d+)?(gb|tb|mb|in|w|va|mah|hz|ghz|mhz|mm|cm|m|k|p|ms|nt|wh|v|a|c|t|mp|bit|dpi|ppm|lm|kg|g|x|cd|mbps|gbps)|\d+x\d+.*|\d+x[a-z]+.*|(emt|cores|threads|ddr|lpddr|gddr|usb|cat|rj|hdmi|pcie|gen|lga|am|sata|wifi|ip|ieee|bt|dp|vga|ax|ac|be|win|windows|core|i|r|ryzen|cl|tdp|sfp|poe|lte|h|ipv|wpa|aes|sha|rsa|tls|ssl|hevc|mpeg|jpeg|ipx)\d.*|(802|8021|8023|80211)\d*[a-z]*|(ieee|iso|gost|dvb|bluetooth|wifi)[a-z0-9]*|\d+g?base[a-z0-9]*)$/;
 const isModel = (x: string) => x.length >= 4 && /[a-z]/.test(x) && /\d/.test(x) && !/[а-я]/.test(x) && !GENERIC.test(x);
 const stem = (w: string) => (/[а-я]/.test(w) ? w.slice(0, 6) : w);
 

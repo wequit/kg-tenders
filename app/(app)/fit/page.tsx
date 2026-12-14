@@ -3,26 +3,28 @@ import { redirect } from 'next/navigation';
 import { memberUser } from '@/lib/auth';
 import { sql } from '@/lib/db';
 import { loadFit } from '@/lib/fitdata';
-import { FIT } from '@/lib/fit';
+import { FIT, LOOK_WHY, type LookWhy } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
 import { PageHead, Pill } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-const TABS = ['fit', 'maybe', 'partial', 'over', 'few', 'none', 'empty', 'nodata'] as const;
+const TABS = ['fit', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const;
 const NAME = (k: string) => (k === 'nodata' ? 'Нет данных' : FIT[k as keyof typeof FIT].name);
 const HINT = (k: string) => (k === 'nodata' ? 'Подробности по тендеру ещё не собраны с портала — появятся после ближайшего сбора' : FIT[k as keyof typeof FIT].hint);
 
 // Какие тендеры подходят под прайсы, какие нет и почему.
-export default async function FitPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
+export default async function FitPage({ searchParams }: { searchParams: Promise<{ tab?: string; why?: string }> }) {
   const me = await memberUser();
   if (!me) redirect('/login');
-  const { tab = 'fit' } = await searchParams;
+  const { tab = 'fit', why } = await searchParams;
   const all = await loadFit(me.tg_id);
   const [{ n: catalog }] = await sql.query('select count(*)::int as n from pcatalog where owner = $1', [me.tg_id]);
   const count = (k: string) => all.filter((t) => t.kind === k).length;
-  const list = all.filter((t) => t.kind === tab)
+  const inTab = all.filter((t) => t.kind === tab);
+  const whyCount = (w: string) => inTab.filter((t) => t.why === w).length;
+  const list = inTab.filter((t) => tab !== 'look' || !why || t.why === why)
     .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0, b.profit_part || 0) - Math.max(a.profit || 0, a.profit_est || 0, a.profit_part || 0) || (b.amount || 0) - (a.amount || 0));
   const shown = list.slice(0, 300);
   return (
@@ -37,6 +39,14 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
         </div>
         <section className="panel">
           <div className="panel-head"><h2>{NAME(tab)}</h2><span className="muted small">{list.length} тендеров</span></div>
+          {tab === 'look' && (
+            <div className="tabs" style={{ margin: '4px 0' }}>
+              <Link href="/fit?tab=look" className={`tab ${!why ? 'on' : ''}`}><b>{inTab.length}</b><span>Все</span></Link>
+              {(Object.keys(LOOK_WHY) as LookWhy[]).filter((w) => whyCount(w)).map((w) => (
+                <Link key={w} href={`/fit?tab=look&why=${w}`} className={`tab ${why === w ? 'on' : ''}`}><b>{whyCount(w)}</b><span>{LOOK_WHY[w]}</span></Link>
+              ))}
+            </div>
+          )}
           <p className="muted small" style={{ margin: 0 }}>{HINT(tab)}.{list.length > shown.length ? ` Показаны первые ${shown.length} из ${list.length}.` : ''}</p>
           {!shown.length ? <p className="muted">Здесь пока пусто.</p> : (
             <table className="rows">
@@ -51,7 +61,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                       <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
                       <td className="nowrap num">{fmtMoney(t.amount)}</td>
                       <td className="nowrap" title={fmtDate(t.deadline)}><Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill></td>
-                      <td className="small">{t.reason}</td>
+                      <td className="small">{t.reason}{t.kind === 'look' && t.base_kind !== 'nodata' && t.base_kind !== 'look' && t.goods ? <div className="muted">Сверка: {NAME(t.base_kind)}</div> : null}</td>
                       <td><div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         {f.gopp_urgent && <Pill tone="hot">ГОПП деньгами</Pill>}
                         {f.sample && <Pill tone="warn">образец</Pill>}

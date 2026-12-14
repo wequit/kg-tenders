@@ -36,13 +36,13 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   };
 
   const funnel: Bar[] = [
-    { label: 'Открытых на товары', value: all.length },
-    { label: 'С подробностями', value: all.filter((t) => t.has_details).length },
+    { label: 'Открытых на товары', value: all.filter((t) => t.goods).length },
+    { label: 'С подробностями', value: all.filter((t) => t.goods && t.has_details).length },
     { label: 'Есть товары из прайсов', value: all.filter((t) => (t.items_exact || 0) + (t.items_possible || 0) > 0).length },
     { label: 'Подходят по похожим', value: good.length, href: '/fit?tab=maybe' },
     { label: 'Подходят точно', value: exact.length, href: '/fit?tab=fit' },
   ];
-  const why: Bar[] = (['partial', 'over', 'few', 'none', 'empty'] as const).map((k) => ({ label: FIT[k].name, value: all.filter((t) => t.kind === k).length, title: FIT[k].hint, href: `/fit?tab=${k}` }))
+  const why: Bar[] = (['partial', 'look', 'over', 'few', 'none', 'empty'] as const).map((k) => ({ label: FIT[k].name, value: all.filter((t) => t.kind === k).length, title: FIT[k].hint, href: `/fit?tab=${k}` }))
     .concat([{ label: 'Нет данных', value: all.filter((t) => t.kind === 'nodata').length, title: 'Подробности ещё не собраны', href: '/fit?tab=nodata' }]);
   const suppliers = group((t) => [...new Set((t.summary || []).filter((l) => l.profit > 0 || l.profit_est > 0).flatMap((l) => l.suppliers))]);
   const profitBySupplier = (() => {
