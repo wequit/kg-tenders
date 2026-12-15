@@ -2,7 +2,7 @@ name: Проверка spectr.kg (разово)
 on:
   push:
     branches: [claude/project-thread-kxiyk2]
-    paths: [collector/spectr-probe.mjs]
+    paths: [collector/spectr-probe.mjs, collector/tzfiles.mjs]
 jobs:
   probe:
     runs-on: ubuntu-latest
