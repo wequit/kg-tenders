@@ -155,7 +155,7 @@ async function crawlSpectr(host) {
       if (nm && !price) { cat = nm.slice(0, 80); continue; }
       if (!nm || !price) continue;
       const desc = col.desc ? c[col.desc] : '';
-      items.push({ id: c[col.code] || `${items.length}`, name: `${nm}${desc ? ` (для ${desc})` : ''}`.slice(0, 450), price, code: col.code ? c[col.code] || null : null,
+      items.push({ id: c[col.code] || `${items.length}`, name: `${nm}${desc ? ` (для ${desc})` : ''}`.slice(0, 450), price, code: null,   // артикул магазина (SP123) — не модель, в сверку не идёт
         stock: 'по прайсу', category: cat, url: `https://${host}/` });
     }
     if (items.length > best.length) best = items;   // лист с товарами самый большой, второй — услуги сервиса (заправка, ремонт)
