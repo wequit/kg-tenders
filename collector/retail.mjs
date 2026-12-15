@@ -18,10 +18,10 @@ const DELAY = 1500;                 // пауза между запросами 
 const MAX_PAGES = 400;              // предохранитель на раздел
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function get(url, tries = 3) {
+async function get(url, tries = 4) {
   for (let i = 0; ; i++) {
     try {
-      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html,application/json;q=0.9,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(40000) });
+      const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'text/html,application/json;q=0.9,*/*;q=0.8' }, redirect: 'follow', signal: AbortSignal.timeout(60000) });
       if (r.status >= 500 && i < tries - 1) { await sleep(5000 * (i + 1)); continue; }
       return { status: r.status, url: r.url, text: await r.text(), headers: r.headers };
     } catch (e) {
@@ -65,15 +65,24 @@ async function crawlBitrix(host) {
   const sections = [...new Set([...root.text.matchAll(/href="(\/catalog\/[a-z0-9_\-]+\/)"/g)].map((m) => m[1]))]
     .filter((s) => KEEP.test(s) && !SKIP.test(s));
   const items = new Map();
-  for (const sec of sections) {
+  const queue = sections.map((sec) => ({ sec, depth: 0 }));
+  const seen = new Set(sections);
+  while (queue.length) {
+    const { sec, depth } = queue.shift();
     let pages = 1, before = items.size;
-    const cat = clean(root.text.match(new RegExp(`href="${sec}"[^>]*>([\\s\\S]{0,200}?)</a>`))?.[1] || sec).slice(0, 60);
+    const cat = clean(root.text.match(new RegExp(`href="${sec}"[^>]*>([\\s\\S]{0,200}?)</a>`))?.[1] || sec.split('/').filter(Boolean).pop()).slice(0, 60);
     for (let n = 1; n <= Math.min(pages, MAX_PAGES); n++) {
       await sleep(DELAY);
       const r = await get(`${base}${sec}${n > 1 ? `?PAGEN_1=${n}` : ''}`);
       if (r.status !== 200) { console.log(`  ${host}${sec} стр. ${n}: ${r.status} ${r.error || ''}`); break; }
       for (const m of r.text.matchAll(/[?&]PAGEN_1=(\d+)/g)) pages = Math.max(pages, +m[1]);
       const got = parseBitrix(r.text, base);
+      // Раздел без товаров на первой странице (только плитки подразделов) — обходим его подразделы.
+      if (n === 1 && got.length < 5 && depth < 2) {
+        const esc = sec.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+        for (const m of r.text.matchAll(new RegExp(`href="(${esc}[a-z0-9_\\-]+/)"`, 'g')))
+          if (!seen.has(m[1]) && !SKIP.test(m[1])) { seen.add(m[1]); queue.push({ sec: m[1], depth: depth + 1 }); }
+      }
       let fresh = 0;
       for (const it of got) if (!items.has(it.id)) { items.set(it.id, { ...it, category: cat }); fresh++; }
       if (!got.length || (n > 1 && !fresh)) break;   // пустая страница или страницы пошли по кругу

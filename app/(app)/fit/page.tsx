@@ -11,7 +11,7 @@ import { PageHead, Pill } from '@/components/ui';
 
 export const dynamic = 'force-dynamic';
 
-const TABS = ['fit', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const;
+const TABS = ['fit', 'retail', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const;
 const NAME = (k: string) => (k === 'nodata' ? 'Нет данных' : FIT[k as keyof typeof FIT].name);
 const HINT = (k: string) => (k === 'nodata' ? 'Подробности по тендеру ещё не собраны с портала — появятся после ближайшего сбора' : FIT[k as keyof typeof FIT].hint);
 

@@ -15,7 +15,8 @@ const MapPrice = dynamic(() => import('./MapPrice'), { ssr: false });   // с р
 import type { Generic, PriceRow } from '@/lib/priceParse';
 
 type File = { shared?: boolean; is_shared?: boolean; supplier: string; file: string; rows: number; price_date: string | null; uploaded_by: string; uploaded_at: string; in_catalog: number };
-type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number> };
+type Info = { files: File[]; settings: Settings; catalog: number; matches: { tenders: number; with_exact: number; at: string | null }; fit: Record<string, number>;
+  retail?: { host: string; name: string; items: number; updated_at: string }[] };
 type Run = { tenders: number; catalog: number; notified: number; ms: number };
 
 // Последний ответ держим в памяти вкладки: при возврате в раздел страница показывается сразу, а свежие данные подгружаются следом.
@@ -145,7 +146,7 @@ export default function Prices() {
         {info && !!info.catalog && (
           <>
             <div className="tabs">
-              {(['fit', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const).map((k) => (
+              {(['fit', 'retail', 'maybe', 'partial', 'look', 'over', 'few', 'none', 'empty', 'nodata'] as const).map((k) => (
                 <Link key={k} className="tab" href={`/fit?tab=${k}`} title={k === 'nodata' ? 'Подробности по тендеру ещё не собраны' : FIT[k].hint}>
                   <b>{info.fit[k] || 0}</b><span>{k === 'nodata' ? 'Нет данных' : FIT[k].name}</span>
                 </Link>
@@ -194,6 +195,31 @@ export default function Prices() {
             <li>Сверка запускается после каждой загрузки прайса и после каждого сбора тендеров (5 раз в день). Результат виден в разделе «Подходящие» и в карточке тендера.</li>
           </ol>
         </div>
+      </section>
+
+      <section className="panel">
+        <h2>Розничные цены магазинов</h2>
+        <p className="muted small" style={{ margin: 0 }}>
+          Когда товара нет в дилерских прайсах, сайт смотрит витринные цены магазинов Бишкека (раз в день, только товары в наличии).
+          Такие тендеры попадают в «Подходящие» на вкладку «По рознице». Цена там розничная: если тендер сходится, напишите магазину и спросите оптовую — прибыль обычно будет выше.
+          Дилерский прайс всегда важнее: розница берётся, только если у поставщиков такого товара нет.
+        </p>
+        <table>
+          <thead><tr><th>Магазин</th><th>Товаров в наличии</th><th>Обновлено</th></tr></thead>
+          <tbody>
+            {info?.retail?.map((r) => (
+              <tr key={r.host}><td><a href={`https://${r.host}`} target="_blank" rel="noreferrer"><b>{r.name}</b></a> <span className="muted small">{r.host}</span></td>
+                <td>{r.items}</td><td className="small">{fmtDateLong(r.updated_at)}</td></tr>
+            ))}
+            {info && !info.retail?.length && <tr><td colSpan={3} className="muted">Цены магазинов ещё не собраны — появятся после ближайшего сбора (рано утром).</td></tr>}
+          </tbody>
+        </table>
+        {s && (
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <input type="checkbox" checked={s.retail !== false} onChange={(e) => setS({ ...s, retail: e.target.checked })} />
+            Учитывать розничные цены магазинов в сверке (после изменения нажмите «Сохранить и пересчитать» ниже)
+          </label>
+        )}
       </section>
 
       <section className="panel">

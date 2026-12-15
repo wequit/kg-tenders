@@ -70,6 +70,8 @@ function Lot({ l, pick, hint }: { l: LotResult; pick: (lot: number, item: number
             {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
             <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
           </div>
+          {l.retail && <p className="small" style={{ margin: '6px 0' }}><span className="flag warm">По розничным ценам</span> Часть позиций — с витрины магазина (не дилерский прайс).
+            Себестоимость завышена: спросите у магазина оптовую цену, прибыль будет выше.</p>}
           <Calc skey={String(l.lot)} cost={cost} limit={l.limit} markup={l.bids[0]?.markup ?? 0.1} hint={hint} />
         </>
       ) : l.covered > 0 ? <Part l={l} /> : <p className="muted small">Ни одна позиция лота пока не закрыта прайсами. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
@@ -205,6 +207,8 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
           {it.equiv && <span className="flag ok">Допускается эквивалент</span>}
           {it.strict_model && <span className="flag warm" title="В ТЗ указана конкретная модель без «или эквивалент» — замену могут не принять">Модель без эквивалента</span>}
+          {c?.retail && <span className="flag warm" title="Цена с витрины магазина, а не дилерский прайс. Напишите магазину и спросите оптовую цену">
+            Розничная цена — оптовую уточнить{c.url ? <> · <a href={c.url} target="_blank" rel="noreferrer">в магазине</a></> : null}</span>}
           {!it.chosen && <span className="flag warm">{it.status === 'possible' ? 'Подтвердить похожее или докупить на стороне' : 'Нет в прайсах — докупить на стороне'}</span>}
         </div>
         {!!it.kit?.length && (
@@ -213,7 +217,7 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
             {it.kit.map((k, i) => (
               <div key={i} className="kit-row">
                 <b>{k.part}</b>
-                {k.c ? <span>{k.c.supplier} · {k.c.name.slice(0, 80)}</span> : <span className="hot-text">нет в прайсах — докупить ({k.text.slice(0, 60)})</span>}
+                {k.c ? <span>{k.c.supplier} · {k.c.name.slice(0, 80)}{k.c.retail ? ' (розница, оптовую уточнить)' : ''}</span> : <span className="hot-text">нет в прайсах — докупить ({k.text.slice(0, 60)})</span>}
                 <span className="nowrap">{k.c ? fmtMoney(k.c.som) : '—'}</span>
               </div>
             ))}

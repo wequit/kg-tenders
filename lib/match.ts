@@ -1,12 +1,14 @@
 // Сверка позиций лотов с каталогом прайсов: точные совпадения по модели/артикулу,
 // возможные совпадения по словам, себестоимость, подача с наценкой, прибыль, флаги риска.
 import { extractParams, compare, manualChecks, type Params } from './specs';
+import { isRetail } from './shared';
 
 // Чистая логика без базы: её используют пересчёт всех тендеров, страница тендера и JSON для Claude.
 
 export type CatItem = {
   key: string; supplier: string; city: string | null; lead_days: number | null; category: string | null; name: string;
   code: string | null; brand: string | null; price: number; currency: string; stock: string | null; warranty: string | null;
+  url?: string | null;             // страница товара (розница)
 };
 import { DEFAULT_COSTS, bidAtMarkup, netAtMarkup, type Costs } from './costs';
 
@@ -19,9 +21,10 @@ export type Settings = {
   notify: boolean;
   companies: { name: string; sum: number }[];   // подтверждённый опыт поставок юрлиц за последние годы, сом
   costs: Costs;                    // доп. расходы и налоги: прибыль в оценках — чистая
+  retail: boolean;                 // учитывать розничные цены магазинов (оптовую уточнять)
 };
 export const DEFAULT_SETTINGS: Settings = { rates: { '*': 90 }, kzt: 0.17, markups: [0.12, 0.15], minProfit: 40000, goppDays: 2, notify: true,
-  companies: [], costs: DEFAULT_COSTS };
+  companies: [], costs: DEFAULT_COSTS, retail: true };
 
 export type TFile = { name: string; url: string };
 // tz — текст из прикреплённого файла ТЗ (docx/xlsx), его скачивает сборщик.
@@ -99,8 +102,9 @@ export function kindOf(name: string, category?: string | null): string | null {
 type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; wsum: number; params: Params };
 export type Index = { items: Entry[]; byKey: Map<string, Entry>; byModel: Map<string, Entry[]>; byHead: Map<string, Entry[]>; idf: (w: string) => number; s: Settings };
 
-export function buildIndex(cat: CatItem[], s: Settings): Index {
+export function buildIndex(cat0: CatItem[], s: Settings): Index {
   const df = new Map<string, number>();
+  const cat = s.retail === false ? cat0.filter((c) => !isRetail(c.supplier)) : cat0;
   const items: Entry[] = cat.map((c) => {
     const { words, models } = tokenize(`${c.name} ${c.code || ''}`);
     if (c.code) { const m = c.code.toLowerCase().replace(/[-./+\s]/g, ''); if (isModel(m)) models.add(m); }
@@ -117,12 +121,14 @@ export function buildIndex(cat: CatItem[], s: Settings): Index {
     if (e.head) (byHead.get(e.head) ?? byHead.set(e.head, []).get(e.head)!).push(e);
   }
   // Код, который встречается у многих позиций (ddr4, usb3, cat6…), — это характеристика, а не модель.
-  for (const [m, list] of byModel) if (new Set(list.map((x) => x.name)).size > 25) byModel.delete(m);
+  // Розница не в счёт (у магазинов десятки совместимых картриджей с одним кодом), но и у неё совсем общий код — не модель.
+  for (const [m, list] of byModel) if (new Set(list.filter((x) => !isRetail(x.supplier)).map((x) => x.name)).size > 25 || new Set(list.map((x) => x.name)).size > 80) byModel.delete(m);
   return { items, byKey, byModel, byHead, idf, s };
 }
 
 // ---------- сверка позиции ----------
-export type Cand = { key: string; supplier: string; name: string; code: string | null; som: number; lead_days: number | null; score: number; why: string };
+export type Cand = { key: string; supplier: string; name: string; code: string | null; som: number; lead_days: number | null; score: number; why: string;
+  retail?: boolean; url?: string | null };   // retail — розничная цена магазина, оптовую уточнить
 export type ItemMatch = {
   text: string; qty: number; unit: string | null; limit: number | null;
   equiv: boolean;          // в ТЗ допускается эквивалент/аналог
@@ -176,7 +182,7 @@ function matchKit(idx: Index, text: string, limit: number | null): KitPart[] | n
       const w = share(e);
       if (w >= 0.6) hit.set(e.key, { e, n: 0, w });
     }
-    const best = [...hit.values()].sort((a, b) => b.n - a.n || b.w - a.w || a.e.som - b.e.som)[0];
+    const best = [...hit.values()].sort((a, b) => b.n - a.n || rt(a.e) - rt(b.e) || b.w - a.w || a.e.som - b.e.som)[0];
     return { part: sg.part, text: sg.text.replace(/\s+/g, ' ').trim().slice(0, 160), c: best ? toCand(best.e, 1 + best.w, best.n ? 'модель' : `название ${Math.round(best.w * 100)}%`) : null };
   });
   // Сборка — когда хотя бы три части нашлись по модели, иначе это обычное описание с характеристиками.
@@ -189,12 +195,16 @@ function kitCand(kit: KitPart[]): Cand {
     key: 'kit:' + got.map((x) => x.c!.key).join('|'), supplier: [...new Set(got.map((x) => x.c!.supplier))].join(' + '),
     name: 'Сборка: ' + got.map((x) => `${x.part.toLowerCase()} ${x.c!.code || ''} ${fmtSom(x.c!.som)}`.replace(/\s+/g, ' ')).join('; '),
     code: null, som: got.reduce((a, x) => a + x.c!.som, 0), lead_days: Math.max(0, ...got.map((x) => x.c!.lead_days || 0)), score: 2,
+    ...(got.some((x) => x.c!.retail) ? { retail: true } : {}),
     why: `сборка: ${got.length} из ${kit.length} частей по моделям${miss.length ? `, нет: ${miss.join(', ')}` : ''}`,
   };
 }
 const fmtSom = (v: number) => `${Math.round(v).toLocaleString('ru-RU')} с`;
 const toCand = (e: Entry, score: number, why: string): Cand =>
-  ({ key: e.key, supplier: e.supplier, name: e.name, code: e.code, som: e.som, lead_days: e.lead_days, score: Math.round(score * 100) / 100, why });
+  ({ key: e.key, supplier: e.supplier, name: e.name, code: e.code, som: e.som, lead_days: e.lead_days, score: Math.round(score * 100) / 100, why,
+    ...(isRetail(e.supplier) ? { retail: true, url: e.url || null } : {}) });
+// Дилерский прайс важнее розницы: при равном совпадении берём дилера (розница — запасной вариант, оптовую ещё уточнять).
+const rt = (e: { supplier: string }) => Number(isRetail(e.supplier));
 
 // Название по ОКГЗ без кода: «30213100-6 : Портативные компьютеры» → «Портативные компьютеры».
 const okgzName = (s: string | null | undefined) => (s || '').replace(/^[\d.\s\-–]+:\s*/, '').replace(/^[\d.\s]+$/, '');
@@ -284,7 +294,7 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
     for (const m of e.models) if (models.has(m)) a += 0.5 * e.wsum;
     return a / e.wsum;
   };
-  const ex = [...exact.values()].map((x) => ({ ...x, w: wscore(x.e) })).sort((a, b) => b.n - a.n || b.w - a.w || a.e.som - b.e.som)
+  const ex = [...exact.values()].map((x) => ({ ...x, w: wscore(x.e) })).sort((a, b) => b.n - a.n || rt(a.e) - rt(b.e) || b.w - a.w || a.e.som - b.e.som)
     .slice(0, 5).map((x) => toCand(x.e, 1 + x.w, `модель ${x.m}`));
 
   // Возможные: тот же тип товара (первое слово названия есть в ТЗ) и похожие характеристики.
@@ -307,10 +317,13 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   };
   const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05) && ddrOk(e))
     .map((e) => ({ e, w: wscore(e), c: compare(need, e.params) }))
-    .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)));
+    .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)))
+    // Розница — тысячи позиций с длинными названиями: похожесть по словам там случайна. Берём только когда совпали
+    // все характеристики из ТЗ (хотя бы две) или название магазина почти целиком есть в ТЗ.
+    .filter((x) => !isRetail(x.e.supplier) || (needList >= 2 && x.c.ok.length === needList) || x.w >= 0.6);
   const full = (x: (typeof scored)[number]) => needList >= 1 && x.c.ok.length === needList;
   const poss = scored
-    .sort((a, b) => Number(full(b)) - Number(full(a)) || b.c.ok.length - a.c.ok.length || (full(a) ? a.e.som - b.e.som : b.w - a.w || a.e.som - b.e.som))
+    .sort((a, b) => Number(full(b)) - Number(full(a)) || b.c.ok.length - a.c.ok.length || rt(a.e) - rt(b.e) || (full(a) ? a.e.som - b.e.som : b.w - a.w || a.e.som - b.e.som))
     .slice(0, 5)
     .map((x) => toCand(x.e, x.w + x.c.ok.length, full(x) ? `${needList >= 2 ? 'все характеристики' : 'подходит'}: ${x.c.ok.join(', ')}`
       : x.c.ok.length ? `совпало ${x.c.ok.length} из ${needList}: ${x.c.ok.join(', ')}` : `похоже на ${Math.round(x.w * 100)}%`));
@@ -339,6 +352,7 @@ export type LotResult = {
   cost_est: number | null;    // себестоимость с лучшими возможными совпадениями
   bids: { markup: number; bid: number; profit: number; over: boolean }[];
   profit: number; profit_est: number; suppliers: string[]; lead_days: number;
+  retail: boolean;              // в расчёте есть розничные цены магазинов (оптовую уточнить)
   // Частичное покрытие: часть позиций из прайсов, остальное докупается на стороне.
   covered: number;              // позиций закрыто (точно, по характеристикам или вручную)
   part_cost: number;            // себестоимость закрытых позиций
@@ -468,6 +482,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
       cost, cost_est, bids: lotCalc(cost ?? cost_est ?? 0, l.amount ?? null, s),
       profit: lotProfit(cost, l.amount ?? null, s), profit_est: lotProfit(cost_est, l.amount ?? null, s),
       suppliers: [...new Set(used.map((c) => c.supplier))], lead_days: Math.max(0, ...used.map((c) => c.lead_days || 0)),
+      retail: used.some((c) => c.retail),
     };
   });
 
@@ -509,7 +524,7 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
 export function summarize(r: TenderResult) {
   return r.lots.map((l) => ({
     lot: l.lot, number: l.number, name: l.name.slice(0, 120), limit: l.limit, cost: l.cost, cost_est: l.cost_est,
-    total: l.total, exact: l.exact, possible: l.possible, profit: l.profit, profit_est: l.profit_est, bids: l.bids, suppliers: l.suppliers,
+    total: l.total, exact: l.exact, possible: l.possible, profit: l.profit, profit_est: l.profit_est, bids: l.bids, suppliers: l.suppliers, retail: l.retail,
     covered: l.covered, part_cost: l.part_cost, part_profit: l.part_profit, rest_est: l.rest_est, rest_budget: l.rest_budget, rest_items: l.rest_items,
   }));
 }
