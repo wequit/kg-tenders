@@ -124,7 +124,7 @@ async function crawlWoo(host) {
 
 // ---------- прайс xlsx (spectr.kg) ----------
 // Лист «Прайс Spectr»: A — наименование, B — краткое описание (для каких принтеров), D — price_som, E — артикул.
-// Строки без цены — заголовки разделов («ЛАЗЕРНЫЕ Ч/Б КАРТРИДЖИ HP, CANON»).
+// Второй лист — цены услуг сервиса, его не берём. Строки без цены — заголовки разделов («ЛАЗЕРНЫЕ Ч/Б КАРТРИДЖИ HP, CANON»).
 async function crawlSpectr(host) {
   const home = await get(`https://${host}/`);
   const url = home.text.match(/https?:\/\/[^"' ]+\/wp-content\/uploads\/[^"' ]+\.xlsx/i)?.[0];
@@ -134,10 +134,11 @@ async function crawlSpectr(host) {
   const z = unzip(Buffer.from(await r.arrayBuffer()), (n) => n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
   const shared = [...(z['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>/g)]
     .map((m) => xmlEnt([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
-  const items = [];
+  let best = [];
   for (const [name, x] of Object.entries(z)) {
     if (!name.includes('worksheets')) continue;
     let col = null, cat = null;
+    const items = [];
     for (const row of x.split('<row').slice(1)) {
       const c = {};
       for (const m of row.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
@@ -157,9 +158,9 @@ async function crawlSpectr(host) {
       items.push({ id: c[col.code] || `${items.length}`, name: `${nm}${desc ? ` (для ${desc})` : ''}`.slice(0, 450), price, code: col.code ? c[col.code] || null : null,
         stock: 'по прайсу', category: cat, url: `https://${host}/` });
     }
-    if (col) break;   // лист с ценами найден, остальные (услуги сервиса) не нужны
+    if (items.length > best.length) best = items;   // лист с товарами самый большой, второй — услуги сервиса (заправка, ремонт)
   }
-  return items;
+  return best;
 }
 
 export const SOURCES = [
