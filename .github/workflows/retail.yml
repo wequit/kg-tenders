@@ -5,6 +5,11 @@ on:
   schedule:
     - cron: '23 23 * * *'   # 5:23 по Бишкеку, до первого сбора тендеров (7:17)
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Только эти магазины через запятую (пусто — все)'
+        required: false
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -20,10 +25,23 @@ jobs:
       - name: Собрать цены и отправить на сайт
         run: mkdir -p out && node collector/retail.mjs out/retail.json
         env:
+          RETAIL_ONLY: ${{ inputs.only }}
           # С других веток (проверка) на сайт не отправляем — только в retail-data.
           SITE_URL: ${{ github.ref == 'refs/heads/main' && (secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app') || '' }}
           INGEST_TOKEN: ${{ github.ref == 'refs/heads/main' && (secrets.INGEST_TOKEN || vars.INGEST_TOKEN) || '' }}
+      # Новые цены сразу в сверку: полный пересчёт каждого, у кого есть прайсы (иначе розница попала бы в «Подходящие» только завтра).
+      - name: Пересчитать сверку
+        if: github.ref == 'refs/heads/main'
+        run: |
+          owners=$(curl -sS -m 60 -X POST "$SITE_URL/api/match" -H "Authorization: Bearer $INGEST_TOKEN" | jq -r '.owners[]?')
+          for o in $owners; do
+            curl -sS -m 120 -X POST "$SITE_URL/api/match?owner=$o&full=1" -H "Authorization: Bearer $INGEST_TOKEN" -w '\nHTTP %{http_code}\n' || true
+          done
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
       - name: Копия в ветку retail-data
+        if: inputs.only == ''
         run: |
           cd out
           git init -q -b retail-data

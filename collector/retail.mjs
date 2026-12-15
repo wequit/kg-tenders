@@ -4,6 +4,7 @@
 // Магазины выбраны по проверке 15.12.2026: цены видны без входа, robots.txt не запрещает разделы каталога и Store API.
 //   wizard.kg, imarket.kg — WooCommerce Store API (/wp-json/wc/store/v1/products, JSON по 100 товаров);
 //   ultra.kg, intermedia.kg — Bitrix (шаблон dresscode), страницы разделов каталога ?PAGEN_1=N.
+//   spectr.kg — картриджи и ЗИП: публичный прайс xlsx, ссылка на него на главной (лист с колонкой price_som).
 // Не берём: enter.kg (robots: Crawl-delay 120 и запрет для ИИ-ботов), softech.kg/sulpak.kg/kivano.kg (403 для ботов),
 // technodom.kg (цены рисуются скриптом), а поиск (/search) у всех закрыт robots.txt — его не трогаем.
 //
@@ -12,6 +13,7 @@
 //   с путём файла — ещё и пишет всё в JSON (для ветки retail-data и проверки сверки).
 //   RETAIL_ONLY=ultra.kg,wizard.kg — только эти магазины.
 import { writeFileSync } from 'node:fs';
+import { unzip, xmlEnt } from './tzfiles.mjs';
 
 const UA = 'Mozilla/5.0 (compatible; TaptymPriceBot/1.0; +https://taptymm.vercel.app)';
 const DELAY = 1500;                 // пауза между запросами к одному магазину
@@ -120,12 +122,54 @@ async function crawlWoo(host) {
   return items;
 }
 
+// ---------- прайс xlsx (spectr.kg) ----------
+// Лист «Прайс Spectr»: A — наименование, B — краткое описание (для каких принтеров), D — price_som, E — артикул.
+// Второй лист — цены услуг сервиса, его не берём. Строки без цены — заголовки разделов («ЛАЗЕРНЫЕ Ч/Б КАРТРИДЖИ HP, CANON»).
+async function crawlSpectr(host) {
+  const home = await get(`https://${host}/`);
+  const url = home.text.match(/https?:\/\/[^"' ]+\/wp-content\/uploads\/[^"' ]+\.xlsx/i)?.[0];
+  if (!url) throw new Error('ссылка на прайс xlsx не найдена');
+  const r = await fetch(url, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(60000) });
+  if (!r.ok) throw new Error(`прайс ${r.status}`);
+  const z = unzip(Buffer.from(await r.arrayBuffer()), (n) => n === 'xl/sharedStrings.xml' || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const shared = [...(z['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>/g)]
+    .map((m) => xmlEnt([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
+  let best = [];
+  for (const [name, x] of Object.entries(z)) {
+    if (!name.includes('worksheets')) continue;
+    let col = null, cat = null;
+    const items = [];
+    for (const row of x.split('<row').slice(1)) {
+      const c = {};
+      for (const m of row.matchAll(/<c r="([A-Z]+)\d+"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const v = (m[3] || '').match(/<v>([\s\S]*?)<\/v>/)?.[1];
+        const t = /t="inlineStr"/.test(m[2]) ? xmlEnt((m[3] || '').match(/<t[^>]*>([\s\S]*?)<\/t>/)?.[1] || '') : /t="s"/.test(m[2]) && v != null ? shared[+v] : v != null ? xmlEnt(v) : '';
+        if (t !== '') c[m[1]] = String(t).trim();
+      }
+      if (!col) {   // строка заголовков: ищем колонку цены в сомах
+        const k = Object.keys(c).find((k) => /price_som|цена.*сом/i.test(c[k]));
+        if (k) col = { price: k, name: Object.keys(c).find((k) => /наименование/i.test(c[k])) || 'A', desc: Object.keys(c).find((k) => /описание/i.test(c[k])), code: Object.keys(c).find((k) => /артикул/i.test(c[k])) };
+        continue;
+      }
+      const nm = c[col.name], price = num(c[col.price]);
+      if (nm && !price) { cat = nm.slice(0, 80); continue; }
+      if (!nm || !price) continue;
+      const desc = col.desc ? c[col.desc] : '';
+      items.push({ id: c[col.code] || `${items.length}`, name: `${nm}${desc ? ` (для ${desc})` : ''}`.slice(0, 450), price, code: null,   // артикул магазина (SP123) — не модель, в сверку не идёт
+        stock: 'по прайсу', category: cat, url: `https://${host}/` });
+    }
+    if (items.length > best.length) best = items;   // лист с товарами самый большой, второй — услуги сервиса (заправка, ремонт)
+  }
+  return best;
+}
+
 export const SOURCES = [
   { host: 'wizard.kg', name: 'Wizard Computers', kind: 'woo' },
   { host: 'ultra.kg', name: 'Ultra', kind: 'bitrix' },
   // itline.kg — тот же Bitrix, но из GitHub Actions 15.12 не отвечал (таймаут соединения). Вернуть, если откроется.
   { host: 'intermedia.kg', name: 'Интермедиа', kind: 'bitrix' },
   { host: 'imarket.kg', name: 'iMarket', kind: 'woo' },
+  { host: 'spectr.kg', name: 'Spectr', kind: 'xlsx' },
 ];
 
 async function post(path, body) {
@@ -148,9 +192,10 @@ let failed = 0;
 await Promise.all(SOURCES.filter((s) => !only.length || only.includes(s.host)).map(async (s) => {
   const t0 = Date.now();
   try {
-    const items = s.kind === 'woo' ? await crawlWoo(s.host) : await crawlBitrix(s.host);
+    const items = s.kind === 'woo' ? await crawlWoo(s.host) : s.kind === 'xlsx' ? await crawlSpectr(s.host) : await crawlBitrix(s.host);
     all[s.host] = { name: s.name, at: new Date().toISOString(), items };
     console.log(`${s.host}: ${items.length} товаров с ценой за ${Math.round((Date.now() - t0) / 1000)} с`);
+    if (!send) for (const it of items.filter((_, i) => i % Math.max(1, Math.floor(items.length / 4)) === 0).slice(0, 4)) console.log(`  пример: ${JSON.stringify(it).slice(0, 300)}`);
     // Слишком мало — вероятно, сайт поменял разметку: старые цены не затираем.
     if (send && items.length >= 50) {
       for (let i = 0; i < items.length; i += 3000)

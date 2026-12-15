@@ -78,4 +78,4 @@ export async function fetchTz(url, name, { cookie, limit = 12000 } = {}) {
   } catch { return null; }
 }
 
-export { docxText, xlsxText };
+export { docxText, xlsxText, unzip, ent as xmlEnt };
