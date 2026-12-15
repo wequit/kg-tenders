@@ -288,3 +288,12 @@ select 'Альянс', u.tg_id from users u
 where u.role = 'admin' and u.tg_id > 0 and exists (select 1 from pprice_files p where p.owner = u.tg_id and p.supplier = 'Альянс')
 order by u.created_at limit 1
 on conflict do nothing
+;
+alter table pcatalog add column if not exists url text
+;
+create table if not exists retail_sources (
+  host text primary key,              -- сайт магазина, например ultra.kg
+  name text not null,
+  items int not null default 0,       -- товаров с ценой и в наличии на последнем сборе
+  updated_at timestamptz not null default now()
+)

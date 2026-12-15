@@ -32,7 +32,8 @@ export async function GET() {
     `select count(*)::int as tenders, count(*) filter (where items_exact > 0)::int as with_exact, max(computed_at) as at from pmatches where owner = $1`, [o]);
   const fit: Record<string, number> = {};
   for (const t of await loadFit(o)) fit[t.kind] = (fit[t.kind] || 0) + 1;
-  return NextResponse.json({ files, settings, catalog: n, matches: m, fit });
+  const retail = await sql.query('select host, name, items, updated_at from retail_sources order by items desc');
+  return NextResponse.json({ files, settings, catalog: n, matches: m, fit, retail });
 }
 
 type Row = { supplier: string; city: string; lead_days: number; category: string; name: string; code: string; brand: string;

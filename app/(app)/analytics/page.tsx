@@ -25,7 +25,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
   const market = await memo(`market:${scope}`, 120e3, () => marketData(scope === 'profile'));
   const [{ n: catalog }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [me.tg_id]);
   const all = await loadFit(me.tg_id);
-  const good = all.filter((t) => t.kind === 'fit' || t.kind === 'maybe');
+  const good = all.filter((t) => t.kind === 'fit' || t.kind === 'retail' || t.kind === 'maybe');
   const pr = (t: (typeof all)[number]) => Math.max(t.profit || 0, t.profit_est || 0);
   const total = good.reduce((a, t) => a + pr(t), 0);
   const exact = all.filter((t) => t.kind === 'fit');
