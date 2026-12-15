@@ -5,9 +5,6 @@ on:
   schedule:
     - cron: '23 23 * * *'   # 5:23 по Бишкеку, до первого сбора тендеров (7:17)
   workflow_dispatch:
-  push:
-    branches: [claude/project-thread-kxiyk2]
-    paths: [collector/retail.mjs, .github/workflows/retail.yml]
 permissions:
   contents: write
 jobs:
@@ -23,7 +20,7 @@ jobs:
       - name: Собрать цены и отправить на сайт
         run: mkdir -p out && node collector/retail.mjs out/retail.json
         env:
-          # С проверочной ветки на сайт не отправляем — только в retail-data.
+          # С других веток (проверка) на сайт не отправляем — только в retail-data.
           SITE_URL: ${{ github.ref == 'refs/heads/main' && (secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app') || '' }}
           INGEST_TOKEN: ${{ github.ref == 'refs/heads/main' && (secrets.INGEST_TOKEN || vars.INGEST_TOKEN) || '' }}
       - name: Копия в ветку retail-data

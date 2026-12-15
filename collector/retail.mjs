@@ -3,7 +3,7 @@
 //
 // Магазины выбраны по проверке 15.12.2026: цены видны без входа, robots.txt не запрещает разделы каталога и Store API.
 //   wizard.kg, imarket.kg — WooCommerce Store API (/wp-json/wc/store/v1/products, JSON по 100 товаров);
-//   ultra.kg, itline.kg, intermedia.kg — Bitrix (шаблон dresscode), страницы разделов каталога ?PAGEN_1=N.
+//   ultra.kg, intermedia.kg — Bitrix (шаблон dresscode), страницы разделов каталога ?PAGEN_1=N.
 // Не берём: enter.kg (robots: Crawl-delay 120 и запрет для ИИ-ботов), softech.kg/sulpak.kg/kivano.kg (403 для ботов),
 // technodom.kg (цены рисуются скриптом), а поиск (/search) у всех закрыт robots.txt — его не трогаем.
 //
@@ -123,7 +123,7 @@ async function crawlWoo(host) {
 export const SOURCES = [
   { host: 'wizard.kg', name: 'Wizard Computers', kind: 'woo' },
   { host: 'ultra.kg', name: 'Ultra', kind: 'bitrix' },
-  { host: 'itline.kg', name: 'ITLine', kind: 'bitrix' },
+  // itline.kg — тот же Bitrix, но из GitHub Actions 15.12 не отвечал (таймаут соединения). Вернуть, если откроется.
   { host: 'intermedia.kg', name: 'Интермедиа', kind: 'bitrix' },
   { host: 'imarket.kg', name: 'iMarket', kind: 'woo' },
 ];
