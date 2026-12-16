@@ -66,18 +66,43 @@ export function tokenize(s: string) {
     const w = raw.replace(/[-./+]+$/, '');
     if (w.length < 2 || STOP.has(w)) continue;
     const m = w.replace(/[-./+]/g, '');
-    if (isModel(m)) { models.add(m); for (const p of w.split(/[-/]/)) if (p !== w && isModel(p)) models.add(p); continue; }
+    // «10400/8G/256G/WiFi/win10», «10W/20W» — перечисление характеристик через «/», а не код модели.
+    const sl = w.split('/');
+    const listed = isModel(m) && (sl.length >= 3 || (sl.length === 2 && !sl.some((p) => isModel(p.replace(/[-.+]/g, '')))));
+    if (isModel(m) && !listed) { models.add(m); for (const p of w.split(/[-/]/)) if (p !== w && isModel(p)) models.add(p); continue; }
+    if (listed) {
+      for (const p0 of sl) {
+        const p = p0.replace(/[-.+]+$/, ''), q = p.replace(/[-.+]/g, '');
+        if (isModel(q)) models.add(q);
+        else if (/[a-zа-я]/.test(p)) { if (p.length >= 3 && !STOP.has(p)) words.add(stem(p)); }
+        else if (/\d/.test(p) && p.length >= 2) words.add(p);
+      }
+      continue;
+    }
     if (/[a-zа-я]/.test(w)) { if (w.length >= 3) words.add(stem(w)); for (const p of w.split(/[-/]/)) if (p.length >= 3 && p !== w && !STOP.has(p)) words.add(stem(p)); }
     else if (/\d/.test(w) && w.length >= 2) words.add(w);
   }
   return { words, models };
 }
 // Первое русское слово названия товара — его «тип» (Монитор, Картридж, Ноутбук…).
-const HEAD_SKIP = new Set(['компле', 'набор', 'запасн', 'расход', 'издели', 'оборуд', 'устрой', 'прочие', 'прочее', 'электр', 'технич', 'товар', 'поставк', 'приобр', 'закупк', 'оргтех']);
-export const headStem = (name: string) => {
-  for (const m of normText(name).match(/[а-я]{3,}/g) || []) { const st = stem(m); if (!STOP.has(m) && !HEAD_SKIP.has(st)) return st; }
-  return null;
-};
+// Основа без окончания: «панели» и «панель», «доски» и «доска», «компьютеры» и «компьютер» — один тип.
+// Сначала 6 букв, потом без окончания — чтобы «кабельный» и «кабель» дали одно и то же «кабел».
+const hstem = (w: string) => w.slice(0, 6).replace(/(ие|ые|ий|ый|ой|ая|ое|ов|ей|а|я|ы|и|о|е|у|ю|ь|й)$/, '');
+const HEAD_SKIP = new Set(('комплект набор запасные расходные изделия оборудование устройство прочие прочее электрические технические товары '
+  + 'поставка приобретение закупка оргтехника').split(' ').map(hstem));
+const ADJ = /(ый|ий|ой|ая|яя|ое|ее|ые|ие|ого|его|ую|юю|ых|их)$/;
+// Тип товара по названию: первое значимое русское слово (p). Если это прилагательное («Интерактивная панель»,
+// «Встраиваемый компьютер», «Школьная доска») — ещё и следующее слово (n) и само прилагательное (adj, как в словах).
+export type Head = { p: string; n: string | null; adj: string | null };
+export function headInfo(name: string): Head | null {
+  const ws = (normText(name).match(/[а-я]{3,}/g) || []).filter((m) => !STOP.has(m));
+  const i = ws.findIndex((m) => !HEAD_SKIP.has(hstem(m)));
+  if (i < 0) return null;
+  const w = ws[i], nx = ws[i + 1];
+  const isAdj = ADJ.test(w) && !!nx && !ADJ.test(nx);
+  return { p: hstem(w), n: isAdj ? hstem(nx) : null, adj: isAdj ? stem(w) : null };
+}
+export const headStem = (name: string) => headInfo(name)?.p ?? null;
 
 // Комплектующие называют по-разному: «Оперативная память DDR5…», «Модуль памяти…», «DDR5 16GB Kingston…».
 // Для них тип — общий ключ (#ram, #ssd…), по началу названия или по категории прайса.
@@ -99,7 +124,7 @@ export function kindOf(name: string, category?: string | null): string | null {
 }
 
 // ---------- индекс каталога ----------
-type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; wsum: number; params: Params };
+type Entry = CatItem & { som: number; words: Set<string>; models: Set<string>; head: string | null; noun: string | null; catHead: boolean; wsum: number; params: Params };
 export type Index = { items: Entry[]; byKey: Map<string, Entry>; byModel: Map<string, Entry[]>; byHead: Map<string, Entry[]>; idf: (w: string) => number; s: Settings };
 
 export function buildIndex(cat0: CatItem[], s: Settings): Index {
@@ -109,7 +134,12 @@ export function buildIndex(cat0: CatItem[], s: Settings): Index {
     const { words, models } = tokenize(`${c.name} ${c.code || ''}`);
     if (c.code) { const m = c.code.toLowerCase().replace(/[-./+\s]/g, ''); if (isModel(m)) models.add(m); }
     for (const w of words) df.set(w, (df.get(w) || 0) + 1);
-    return { ...c, som: priceSom(c, s), words, models, head: kindOf(c.name, c.category) || headStem(c.name), wsum: 0, params: extractParams(c.name) };
+    // Название без русских слов («Interactive Flat Panel HIKVISION…») — тип берём из последнего раздела прайса («Интерактивные доски»).
+    const kind = kindOf(c.name, c.category);
+    const hn = headInfo(c.name);
+    const h = hn || headInfo((c.category || '').split('/').map((x) => x.trim()).filter(Boolean).pop() || '');
+    return { ...c, som: priceSom(c, s), words, models, head: kind || h?.p || null, noun: kind ? null : h?.n || null, catHead: !kind && !hn && !!h,
+      wsum: 0, params: extractParams(c.name) };
   });
   const N = items.length || 1;
   const idf = (w: string) => Math.log(1 + N / (df.get(w) || 1));
@@ -118,7 +148,7 @@ export function buildIndex(cat0: CatItem[], s: Settings): Index {
     e.wsum = [...e.words].reduce((a, w) => a + idf(w), 0) || 1;
     byKey.set(e.key, e);
     for (const m of e.models) (byModel.get(m) ?? byModel.set(m, []).get(m)!).push(e);
-    if (e.head) (byHead.get(e.head) ?? byHead.set(e.head, []).get(e.head)!).push(e);
+    for (const h of new Set([e.head, e.noun])) if (h) (byHead.get(h) ?? byHead.set(h, []).get(h)!).push(e);
   }
   // Код, который встречается у многих позиций (ddr4, usb3, cat6…), — это характеристика, а не модель.
   // Розница не в счёт (у магазинов десятки совместимых картриджей с одним кодом), но и у неё совсем общий код — не модель.
@@ -128,7 +158,12 @@ export function buildIndex(cat0: CatItem[], s: Settings): Index {
 
 // ---------- сверка позиции ----------
 export type Cand = { key: string; supplier: string; name: string; code: string | null; som: number; lead_days: number | null; score: number; why: string;
-  retail?: boolean; url?: string | null };   // retail — розничная цена магазина, оптовую уточнить
+  retail?: boolean; url?: string | null;   // retail — розничная цена магазина, оптовую уточнить
+  hint?: boolean;      // розница для сравнения: в оценку прибыли не идёт, только подсказка в списке
+  partial?: boolean;   // сборка/комплект, где не все части нашлись: цена неполная, в оценку не идёт
+};
+// Кандидат, по которому можно оценивать себестоимость (не подсказка и не неполный комплект).
+export const usable = (c: Cand) => !c.hint && !c.partial;
 export type ItemMatch = {
   text: string; qty: number; unit: string | null; limit: number | null;
   equiv: boolean;          // в ТЗ допускается эквивалент/аналог
@@ -141,7 +176,10 @@ export type ItemMatch = {
   kit?: KitPart[];  // позиция — сборка из комплектующих (ПК по частям): что нашлось по каждой части
   chosen: Cand | null; cands: Cand[];
 };
-export type KitPart = { part: string; text: string; c: Cand | null };
+export type KitPart = { part: string; text: string; c: Cand | null;
+  qty?: number;      // штук части на 1 единицу позиции (комплект из ТЗ: панель + OPS + доска)
+  est?: boolean;     // часть подобрана по похожим — проверить
+};
 // Сборка ПК в одной позиции: «ПРОЦЕССОР … ПАМЯТЬ … НАКОПИТЕЛЬ … МОНИТОР …». Части ищем по отдельности.
 const KIT_PARTS: [string, RegExp][] = [
   ['Процессор', /процессор/], ['Материнская плата', /материнск[а-я]* плат/], ['Память', /оперативн[а-я]* памят|(?<![а-я])памят[ьи]|(?<![а-я])озу(?![а-я])/],
@@ -188,16 +226,58 @@ function matchKit(idx: Index, text: string, limit: number | null): KitPart[] | n
   // Сборка — когда хотя бы три части нашлись по модели, иначе это обычное описание с характеристиками.
   return parts.filter((x) => x.c).length >= 3 ? parts : null;
 }
-function kitCand(kit: KitPart[]): Cand {
+function kitCand(kit: KitPart[], set = false): Cand {
   const got = kit.filter((x) => x.c);
   const miss = kit.filter((x) => !x.c).map((x) => x.part.toLowerCase());
+  const q = (x: KitPart) => x.qty ?? 1;
   return {
     key: 'kit:' + got.map((x) => x.c!.key).join('|'), supplier: [...new Set(got.map((x) => x.c!.supplier))].join(' + '),
-    name: 'Сборка: ' + got.map((x) => `${x.part.toLowerCase()} ${x.c!.code || ''} ${fmtSom(x.c!.som)}`.replace(/\s+/g, ' ')).join('; '),
-    code: null, som: got.reduce((a, x) => a + x.c!.som, 0), lead_days: Math.max(0, ...got.map((x) => x.c!.lead_days || 0)), score: 2,
+    name: (set ? 'Комплект: ' : 'Сборка: ') + got.map((x) => `${x.part.toLowerCase()} ${x.c!.code || ''} ${q(x) !== 1 ? `${q(x)}×` : ''}${fmtSom(x.c!.som)}`.replace(/\s+/g, ' ')).join('; '),
+    code: null, som: Math.round(got.reduce((a, x) => a + q(x) * x.c!.som, 0)), lead_days: Math.max(0, ...got.map((x) => x.c!.lead_days || 0)), score: 2,
     ...(got.some((x) => x.c!.retail) ? { retail: true } : {}),
-    why: `сборка: ${got.length} из ${kit.length} частей по моделям${miss.length ? `, нет: ${miss.join(', ')}` : ''}`,
+    // Нашлись не все части — сумма неполная, себестоимость по ней не считаем (раньше лот выглядел дешевле, чем есть).
+    ...(miss.length ? { partial: true } : {}),
+    why: set ? `комплект: нашлось ${got.length} из ${kit.length}${got.some((x) => x.est) ? ' (часть по похожим)' : ''}${miss.length ? `, нет: ${miss.join(', ')}` : ''}`
+      : `сборка: ${got.length} из ${kit.length} частей по моделям${miss.length ? `, нет: ${miss.join(', ')}` : ''}`,
   };
+}
+
+// Б/у и уценка в магазинах — для госзакупки (нужен новый товар) не предлагаем.
+const USED_RE = /(^|[^а-яa-z])(б\/у|бу|уценк[а-я]*|восстановлен[а-я]*|refurbished)([^а-яa-z]|$)/i;
+
+// Комплект из нескольких разных товаров в одной позиции: в таблице ТЗ строки «1 / описание / Штук / 8», «2 / …», «3 / …»
+// (интерактивная панель + OPS-компьютер + школьная доска). Каждый товар ищем отдельно, цена позиции — сумма.
+const ROW_UNIT = /^(шт|штук[аи]?|ед\.?|единиц[аы]?|компл[а-я]*\.?|комплект[а-я]*|набор[а-я]*|пар[аы]?|упак[а-я]*\.?)\.?$/i;
+export function tzRows(text: string): { text: string; qty: number }[] {
+  const lines = (text || '').split('\n').map((x) => x.trim());
+  const rows: { text: string; qty: number }[] = [];
+  for (let i = 0, want = 1; i < lines.length; i++) {
+    if (lines[i] !== String(want)) continue;
+    const desc: string[] = [];
+    for (let j = i + 1; j < lines.length && j < i + 14; j++) {
+      if (desc.length && ROW_UNIT.test(lines[j]) && /^\d+([.,]\d+)?$/.test(lines[j + 1] || '')) {
+        rows.push({ text: desc.join(' ').replace(/\s+/g, ' ').trim(), qty: parseFloat(lines[j + 1].replace(',', '.')) });
+        i = j + 1; want++;
+        break;
+      }
+      if (lines[j]) desc.push(lines[j]);
+    }
+  }
+  return rows.length >= 2 && rows.every((r) => r.text.length >= 5) ? rows : [];
+}
+function matchSet(idx: Index, it: TItem, rows: { text: string; qty: number }[]): KitPart[] {
+  const itQty = it.qty && it.qty > 0 ? it.qty : 1;
+  return rows.map((r, i) => {
+    // Строка без понятного типа («85 дюймов, двойная система…») — тип берём из названия позиции по ОКГЗ.
+    // Только для первой строки (это и есть основной товар позиции) или строки совсем без русского названия:
+    // «школьная доска» не должна стать интерактивной панелью из-за ОКГЗ «Интерактивная доска».
+    let m = matchItem(idx, { okgz: null, spec: r.text, qty: 1, price: null }, null, false);
+    if (!m.cands.length && it.okgz && (i === 0 || !headInfo(r.text))) m = matchItem(idx, { okgz: it.okgz, spec: r.text, qty: 1, price: null }, null, false);
+    const c = m.chosen || m.cands.find(usable) || null;
+    const label0 = r.text.replace(/^[(\s]+/, '').split(/[,;:(]/)[0].trim().slice(0, 40);
+    const label = /^\d/.test(label0) && i === 0 && okgzName(it.okgz) ? okgzName(it.okgz) : label0;
+    return { part: label, text: r.text.slice(0, 160), c, qty: Math.round((r.qty / itQty) * 100) / 100, ...(c && !m.chosen ? { est: true } : {}) };
+  });
 }
 const fmtSom = (v: number) => `${Math.round(v).toLocaleString('ru-RU')} с`;
 const toCand = (e: Entry, score: number, why: string): Cand =>
@@ -260,15 +340,34 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
     return { text: text0.slice(0, 400), qty: qty0, unit: it.unit || null, limit: it.price || null, ...flags, cands: [], need: [], status: 'none', chosen: null };
   }
   // Тип товара: первое значимое слово из ТЗ, из названия по ОКГЗ и из названия лота.
-  const heads = new Set([headStem(it.spec || ''), headStem(okgzName(it.okgz)), single ? headStem(lotName || '') : null,
-    kindOf(REF_RE.test(it.spec || '') ? '' : it.spec || ''), kindOf(okgzName(it.okgz))].filter(Boolean) as string[]);
+  const hi = [headInfo(it.spec || ''), headInfo(okgzName(it.okgz)), single ? headInfo(lotName || '') : null]
+    .filter(Boolean) as Head[];
+  const kinds = [kindOf(REF_RE.test(it.spec || '') ? '' : it.spec || ''), kindOf(okgzName(it.okgz))].filter(Boolean) as string[];
+  const heads = new Set([...hi.map((h) => h.p), ...kinds]);                      // основной тип (первое слово)
+  const nouns = new Set(hi.map((h) => h.n).filter(Boolean) as string[]);       // существительное после прилагательного
+  const adjs = new Set(hi.map((h) => h.adj).filter(Boolean) as string[]);
+  // Позиция прайса того же типа: то же первое слово; или её существительное — тип из ТЗ («Встраиваемый компьютер» для «OPS компьютер»);
+  // или одно существительное при разных прилагательных — только если прилагательное из ТЗ есть в названии
+  // («Школьная доска» ≠ «Интерактивная доска», «Доска маркерная» ≠ «Интерактивная доска»).
+  // «Кабельный канал» — не «Кабель …»: совпало прилагательное из ТЗ с существительным прайса — это другой товар.
+  const adjP = new Set(hi.filter((h) => h.adj).map((h) => h.p));
+  const sameKind = (e: Entry) => (heads.has(e.head!) && !(adjP.has(e.head!) && !e.noun && !e.catHead)) || ((!!e.noun && (heads.has(e.noun) || nouns.has(e.noun)) || nouns.has(e.head!))
+    && (!adjs.size || [...adjs].some((a) => e.words.has(a))));
   const qty = it.qty && it.qty > 0 ? it.qty : 1;
   const limit = it.price && it.price > 0 ? it.price : single && lotLimit ? lotLimit / qty : null;
-  // Сборка ПК по частям в одной позиции: считаем сумму частей, а не одну деталь как весь товар.
-  const kit = matchKit(idx, text0, limit);
+  // Комплект из разных товаров по таблице ТЗ или сборка ПК по частям: считаем сумму частей, а не одну деталь как весь товар.
+  // Только когда позиция в лоте одна: иначе строки таблицы ТЗ — это сами позиции лота, а не части одной.
+  const rows = single ? tzRows(it.tz || extra) : [];
+  const isSet = rows.length >= 2;
+  const kit = isSet ? matchSet(idx, it, rows) : matchKit(idx, text0, limit);
   if (kit) {
-    const kc = kitCand(kit);
+    const kc = kitCand(kit, isSet);
     const complete = kit.every((x) => x.c);
+    if (isSet && !pick) {
+      const kbase = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, need: [], kit, cands: kit.some((x) => x.c) ? [kc] : [] };
+      if (complete && !kit.some((x) => x.est)) return { ...kbase, status: 'exact', chosen: kc };
+      return { ...kbase, status: kit.some((x) => x.c) ? 'possible' : 'none', chosen: null };
+    }
     const kbase = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, need: [], kit, cands: [kc] };
     if (pick === 'none') return { ...kbase, status: 'absent', chosen: null };
     if (pick && pick !== kc.key) { const e = idx.byKey.get(pick); if (e) return { ...kbase, status: 'pick', chosen: toCand(e, 1, 'выбрано вручную') }; }
@@ -284,7 +383,7 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
   const exact = new Map<string, { e: Entry; n: number; m: string }>();
   for (const m of models) for (const e of idx.byModel.get(m) || []) {
     if (!okPrice(e.som, 1.6)) continue;
-    if (heads.size && e.head && !heads.has(e.head)) continue;   // модель принтера в ТЗ на картридж — не повод брать принтер
+    if (heads.size && e.head && !e.catHead && !heads.has(e.head) && !nouns.has(e.head) && !(e.noun && (heads.has(e.noun) || nouns.has(e.noun)))) continue;   // модель принтера в ТЗ на картридж — не повод брать принтер
     const x = exact.get(e.key); if (x) { x.n++; x.m += `, ${m.toUpperCase()}`; } else exact.set(e.key, { e, n: 1, m: m.toUpperCase() });
   }
   // Доля описания товара из прайса, которая нашлась в ТЗ (+ бонус за совместимые модели, например «для MF3010»).
@@ -299,7 +398,7 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
 
   // Возможные: тот же тип товара (первое слово названия есть в ТЗ) и похожие характеристики.
   const pool = new Set<Entry>();
-  for (const h of heads) for (const e of idx.byHead.get(h) || []) pool.add(e);
+  for (const h of [...heads, ...nouns]) for (const e of idx.byHead.get(h) || []) if (sameKind(e)) pool.add(e);
   // Если в ТЗ есть характеристики — берём только позиции, которые им не уступают, и сначала самые дешёвые из полностью подходящих.
   // Поколение памяти (DDR4 ≠ DDR5) — должно совпадать, если указано и в ТЗ, и в прайсе.
   const ddr = [...words].filter((w) => /^(lp)?ddr\d$/.test(w));
@@ -315,12 +414,18 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
     const hz = memHz(e.name);
     return !hzNeed || !hz || hz >= hzNeed;
   };
-  const scored = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05) && ddrOk(e))
+  const similar = [...pool].filter((e) => !exact.has(e.key) && okPrice(e.som, 1.05) && ddrOk(e))
     .map((e) => ({ e, w: wscore(e), c: compare(need, e.params) }))
-    .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)))
-    // Розница — тысячи позиций с длинными названиями: похожесть по словам там случайна. Берём только когда совпали
-    // все характеристики из ТЗ (хотя бы две) или название магазина почти целиком есть в ТЗ.
-    .filter((x) => !isRetail(x.e.supplier) || (needList >= 2 && x.c.ok.length === needList) || x.w >= 0.6);
+    .filter((x) => !x.c.fail.length && (x.w >= 0.2 || (x.c.ok.length >= 1 && x.w >= 0.08)));
+  // Розница — тысячи позиций с длинными названиями: похожесть по словам там случайна. В оценку прибыли берём только когда совпали
+  // все характеристики из ТЗ (хотя бы две) или название магазина почти целиком есть в ТЗ.
+  const strictRetail = (x: (typeof similar)[number]) => !USED_RE.test(x.e.name) && ( (needList >= 2 && x.c.ok.length === needList) || x.w >= 0.6);
+  const scored = similar.filter((x) => !isRetail(x.e.supplier) || strictRetail(x));
+  // Остальные модели из магазинов того же типа — подсказкой в списке (adil: «чтобы предлагались модели из магазинов»):
+  // сначала с большим числом совпавших характеристик, потом дешевле. В оценку не идут.
+  const hints = similar.filter((x) => isRetail(x.e.supplier) && !strictRetail(x) && !USED_RE.test(x.e.name) && x.e.som >= 50 && (x.c.ok.length >= 1 || x.w >= 0.4))
+    .sort((a, b) => b.c.ok.length - a.c.ok.length || a.e.som - b.e.som).slice(0, 3)
+    .map((x) => ({ ...toCand(x.e, x.w + x.c.ok.length, `магазин, для сравнения: ${x.c.ok.length ? `совпало ${x.c.ok.length} из ${needList}: ${x.c.ok.join(', ')}` : `похоже на ${Math.round(x.w * 100)}%`}`), hint: true }));
   const full = (x: (typeof scored)[number]) => needList >= 1 && x.c.ok.length === needList;
   const poss = scored
     .sort((a, b) => Number(full(b)) - Number(full(a)) || b.c.ok.length - a.c.ok.length || rt(a.e) - rt(b.e) || (full(a) ? a.e.som - b.e.som : b.w - a.w || a.e.som - b.e.som))
@@ -329,7 +434,7 @@ export function matchItem(idx: Index, it: TItem, lotLimit: number | null, single
       : x.c.ok.length ? `совпало ${x.c.ok.length} из ${needList}: ${x.c.ok.join(', ')}` : `похоже на ${Math.round(x.w * 100)}%`));
   const specOk = needList >= 2 && poss.length > 0 && poss[0].why.startsWith('все характеристики');
 
-  const cands = [...ex, ...poss];
+  const cands = [...ex, ...poss, ...hints];
   // Модель названа в ТЗ без «или эквивалент», а точной модели в прайсах нет — подбор по характеристикам рискованный.
   flags.strict_model = !ex.length && !flags.equiv && [...models].some((m) => /[a-z]{2,}/.test(m) && m.length >= 5);
   const base = { text: text0.slice(0, 400), qty, unit: it.unit || null, limit, ...flags, cands, need: Object.entries(need).map(([k, v]) => `${k}:${v}`), manual: manualChecks(text) };
@@ -470,9 +575,10 @@ export function computeTender(idx: Index, d: TDetails, deadline: string | Date |
     const need = items.filter((x) => x.status !== 'absent');
     const full = items.length > 0 && items.every((x) => x.chosen);
     const cost = full ? round(items.reduce((a, x) => a + x.qty * x.chosen!.som, 0)) : null;
-    const fullEst = items.length > 0 && items.every((x) => x.chosen || (x.status !== 'absent' && x.cands.length));
-    const cost_est = fullEst ? round(items.reduce((a, x) => a + x.qty * (x.chosen || x.cands[0]).som, 0)) : null;
-    const used = items.map((x) => x.chosen || x.cands[0]).filter(Boolean) as Cand[];
+    const best = (x: ItemMatch) => x.chosen || (x.status !== 'absent' ? x.cands.find(usable) : undefined);
+    const fullEst = items.length > 0 && items.every((x) => best(x));
+    const cost_est = fullEst ? round(items.reduce((a, x) => a + x.qty * best(x)!.som, 0)) : null;
+    const used = items.map(best).filter(Boolean) as Cand[];
     const part = partCalc(items, l.amount ?? null, s);
     return {
       ...part,
