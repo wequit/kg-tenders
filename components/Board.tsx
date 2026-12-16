@@ -8,6 +8,7 @@ import { fmtMoney, fmtBig, fmtDate, daysLeft, leftLabel, norm, searchTerms } fro
 import { SkCards } from './Skeleton';
 import { Pill, Stat, Empty, type Tone } from './ui';
 import { Heart, saveFav } from './FavButton';
+import { Eye, readSeen, writeSeen } from './Seen';
 
 export type Tender = {
   id: string; source: string; number: string; title: string; org: string; kind: string | null; method: string | null;
@@ -22,7 +23,7 @@ export type Tender = {
 type Filters = {
   q: string; preset: string; sources: string[]; kinds: string[]; regions: string[]; methods: string[]; okgz: string[];
   minSum: string; maxSum: string; minDays: string; maxDays: string; published: string; status: string;
-  onlyNew: boolean; mine: boolean; fav: boolean; sort: string;
+  onlyNew: boolean; mine: boolean; fav: boolean; hideSeen?: boolean; sort: string;
   minProfit: string; useEst: boolean; onlyMatched: boolean; hideGoppUrgent: boolean; hideSample: boolean; hideExp: boolean;
 };
 // Текст для поиска по тендеру: название, лоты, товары, категория, заказчик, номер (кешируется).
@@ -34,7 +35,7 @@ const hayOf = (t: Tender) => {
 };
 const DEFAULT: Filters = {
   q: '', preset: 'it', sources: Object.keys(SOURCES), kinds: ['Товары'], regions: [], methods: [], okgz: [],
-  minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, fav: false, sort: 'new',
+  minSum: '300000', maxSum: '', minDays: '1', maxDays: '', published: '', status: 'active', onlyNew: false, mine: false, fav: false, hideSeen: false, sort: 'new',
   minProfit: '', useEst: true, onlyMatched: false, hideGoppUrgent: true, hideSample: false, hideExp: false,
 };
 // С галочкой «похожие» считаем и прибыль по частично закрытым лотам (остальное докупить на стороне).
@@ -54,6 +55,7 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
   const [showFilters, setShowFilters] = useState(false);
   const [limit, setLimit] = useState(60);
   const [favs, setFavs] = useState<Set<string>>(new Set());
+  const [seen, setSeen] = useState<Set<string>>(new Set());
   const set = <K extends keyof Filters>(k: K, v: Filters[K]) => { setF((x) => ({ ...x, [k]: v })); setLimit(60); };
   const toggle = (k: 'sources' | 'kinds' | 'regions' | 'methods' | 'okgz', v: string) =>
     set(k, f[k].includes(v) ? f[k].filter((x) => x !== v) : [...f[k], v]);
@@ -69,6 +71,13 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
     else try { const c = sessionStorage.getItem('taptym.list'); if (c) apply(JSON.parse(c)); } catch { /* */ }
     // Избранное — своё у каждого, грузим отдельно от общего списка.
     try { const c = sessionStorage.getItem('taptym.fav'); if (c) setFavs(new Set(JSON.parse(c))); } catch { /* */ }
+    // Просмотренные — тоже свои. Сначала из кеша (там и только что засчитанные), потом с сервера.
+    setSeen(readSeen());
+    if (!guest) fetch('/api/seen').then((r) => (r.ok ? r.json() : null)).then((j) => {
+      if (!j) return;
+      const next = new Set<string>([...readSeen(), ...j.ids]);
+      setSeen(next); writeSeen(next);
+    });
     if (!guest) fetch('/api/fav').then((r) => (r.ok ? r.json() : null)).then((j) => {
       if (!j) return;
       setFavs(new Set(j.ids));
@@ -121,6 +130,7 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
       if (f.onlyNew && Date.parse(t.first_seen) < dayAgo) return false;
       if (f.mine && t.assignee !== user) return false;
       if (f.fav && !favs.has(t.id)) return false;
+      if (f.hideSeen && seen.has(t.id)) return false;
       const pmin = parseFloat(f.minProfit) || 0;
       if (pmin && profitOf(t, f.useEst) < pmin) return false;
       if (f.onlyMatched && !(t.items_exact || (f.useEst && t.items_possible))) return false;
@@ -141,7 +151,7 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
       profit: (a, b) => profitOf(b, f.useEst) - profitOf(a, f.useEst),
     };
     return out.sort(by[f.sort] || by.new);
-  }, [data, f, user, favs]);
+  }, [data, f, user, favs, seen]);
 
   // Сколько тендеров находит запрос без остальных фильтров — чтобы было видно, что их скрыли фильтры.
   const qAll = useMemo(() => {
@@ -289,6 +299,7 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
               {Object.entries(STATUSES).map(([k, s]) => <option key={k} value={k}>{s.name}</option>)}
             </select>
             <Check on={f.fav} onChange={() => set('fav', !f.fav)} label={`Только избранное (${favs.size})`} />
+            {!guest && <Check on={!!f.hideSeen} onChange={() => set('hideSeen', !f.hideSeen)} label={`Скрыть просмотренные (${seen.size})`} />}
             <Check on={f.onlyNew} onChange={() => set('onlyNew', !f.onlyNew)} label="Только новые за сутки" />
             <Check on={f.mine} onChange={() => set('mine', !f.mine)} label="Только мои" />
           </Group>
@@ -309,7 +320,7 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
 
           {loading && <SkCards n={9} />}
           <div className="cards">
-            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} fav={favs.has(t.id)} onFav={() => toggleFav(t.id)} guest={guest} />)}
+            {rows.slice(0, limit).map((t) => <Card key={t.id} t={t} user={user} mark={mark} fav={favs.has(t.id)} seen={seen.has(t.id)} onFav={() => toggleFav(t.id)} guest={guest} />)}
           </div>
           {!loading && qAll > rows.length && (
             <div className="hint-bar">По запросу «{f.q}» найдено ещё {qAll - rows.length} — их скрывают фильтры (сумма, срок, тип, источник, статус).
@@ -323,18 +334,19 @@ export default function Board({ user, guest = false }: { user: string; guest?: b
   );
 }
 
-function Card({ t, user, mark, fav, onFav, guest }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void; fav: boolean; onFav: () => void; guest: boolean }) {
+function Card({ t, user, mark, fav, seen, onFav, guest }: { t: Tender; user: string; mark: (id: string, p: Partial<Pick<Tender, 'status' | 'assignee'>>) => void; fav: boolean; seen: boolean; onFav: () => void; guest: boolean }) {
   const d = daysLeft(t.deadline);
   const src = SOURCES[t.source];
   const fresh = Date.parse(t.first_seen) > Date.now() - 864e5;
   const st = STATUSES[t.status] || STATUSES.new;
   return (
-    <article className={`card st-${t.status}`} style={{ '--src': src?.color } as React.CSSProperties}>
+    <article className={`card st-${t.status}${seen ? ' is-seen' : ''}`} style={{ '--src': src?.color } as React.CSSProperties}>
       <div className="card-top">
         <span className="src-tag" style={{ '--src': src?.color } as React.CSSProperties}>{src?.short || t.source}</span>
         {t.region && <Pill>{t.region}</Pill>}
         {fresh && <Pill tone="accent">Новый</Pill>}
         <span className="deadline-slot" title={`Подача до ${fmtDate(t.deadline)}`}><Pill tone={d < 2 ? 'hot' : d < 5 ? 'warn' : 'neutral'} strong>⏱ {leftLabel(d)}</Pill></span>
+        {seen && <span className="seen-mark" title="Вы уже смотрели этот тендер"><Eye /></span>}
         {!guest && <button className={`fav ${fav ? 'on' : ''}`} title={fav ? 'Убрать из избранного' : 'В избранное'} aria-pressed={fav} onClick={onFav}><Heart on={fav} /></button>}
       </div>
       <Link className="card-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link>

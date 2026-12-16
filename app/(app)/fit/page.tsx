@@ -8,6 +8,8 @@ import { FIT, LOOK_WHY, type LookWhy } from '@/lib/fit';
 import { STATUSES } from '@/lib/dict';
 import { fmtMoney, fmtDate, daysLeft, leftLabel } from '@/lib/fmt';
 import { PageHead, Pill } from '@/components/ui';
+import { SeenMark, HideSeenToggle } from '@/components/Seen';
+import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,10 +22,19 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
   const me = await memberUser();
   if (!me) redirect('/login');
   const { tab = 'fit', why } = await searchParams;
-  const all = await loadFit(me.tg_id);
-  const [{ n: catalog }] = await sql.query(`select count(*)::int as n from ${CAT} c`, [me.tg_id]);
-  const count = (k: string) => all.filter((t) => t.kind === k).length;
-  const inTab = all.filter((t) => t.kind === tab);
+  const [all, [{ n: catalog }], seenRows, jar] = await Promise.all([
+    loadFit(me.tg_id),
+    sql.query(`select count(*)::int as n from ${CAT} c`, [me.tg_id]),
+    sql.query('select tender_id from seen where tg_id = $1', [me.tg_id]).catch(() => []),
+    cookies(),
+  ]);
+  const seen = new Set(seenRows.map((r) => r.tender_id as string));
+  const hideSeen = jar.get('hide_seen')?.value === '1';
+  const visible = hideSeen ? all.filter((t) => !seen.has(t.id)) : all;
+  const count = (k: string) => visible.filter((t) => t.kind === k).length;
+  const inTabAll = all.filter((t) => t.kind === tab);
+  const seenInTab = inTabAll.filter((t) => seen.has(t.id)).length;
+  const inTab = hideSeen ? inTabAll.filter((t) => !seen.has(t.id)) : inTabAll;
   const whyCount = (w: string) => inTab.filter((t) => t.why === w).length;
   const list = inTab.filter((t) => tab !== 'look' || !why || t.why === why)
     .sort((a, b) => Math.max(b.profit || 0, b.profit_est || 0, b.profit_part || 0) - Math.max(a.profit || 0, a.profit_est || 0, a.profit_part || 0) || (b.amount || 0) - (a.amount || 0));
@@ -39,7 +50,8 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
           ))}
         </div>
         <section className="panel">
-          <div className="panel-head"><h2>{NAME(tab)}</h2><span className="muted small">{list.length} тендеров</span></div>
+          <div className="panel-head"><h2>{NAME(tab)}</h2><span className="muted small">{list.length} тендеров{seenInTab && !hideSeen ? ` · ${seenInTab} просмотрено` : ''}</span>
+            <span style={{ marginLeft: 'auto' }}><HideSeenToggle on={hideSeen} count={seenInTab} /></span></div>
           {tab === 'look' && (
             <div className="tabs" style={{ margin: '4px 0' }}>
               <Link href="/fit?tab=look" className={`tab ${!why ? 'on' : ''}`}><b>{inTab.length}</b><span>Все</span></Link>
@@ -49,7 +61,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
             </div>
           )}
           <p className="muted small" style={{ margin: 0 }}>{HINT(tab)}.{list.length > shown.length ? ` Показаны первые ${shown.length} из ${list.length}.` : ''}</p>
-          {!shown.length ? <p className="muted">Здесь пока пусто.</p> : (
+          {!shown.length ? <p className="muted">{hideSeen && seenInTab ? 'Всё здесь уже просмотрено.' : 'Здесь пока пусто.'}</p> : (
             <table className="rows">
               <thead><tr><th>Тендер</th><th className="num">Сумма</th><th>Подача</th><th>Почему</th><th>Риски</th><th>Статус</th></tr></thead>
               <tbody>
@@ -59,7 +71,7 @@ export default async function FitPage({ searchParams }: { searchParams: Promise<
                   const st = STATUSES[t.status] || STATUSES.new;
                   return (
                     <tr key={t.id}>
-                      <td><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
+                      <td><SeenMark id={t.id} initial={seen.has(t.id)} /><Link className="t-title" href={`/t/${encodeURIComponent(t.id)}`}>{t.title}</Link><div className="t-org">{t.org}{t.region ? ` · ${t.region}` : ''}</div></td>
                       <td className="nowrap num">{fmtMoney(t.amount)}</td>
                       <td className="nowrap" title={fmtDate(t.deadline)}><Pill tone={d < 2 ? 'hot' : d < 4 ? 'warn' : 'neutral'}>{leftLabel(d)}</Pill></td>
                       <td className="small">{t.reason}{t.kind === 'look' && t.base_kind !== 'nodata' && t.base_kind !== 'look' && t.goods ? <div className="muted">Сверка: {NAME(t.base_kind)}</div> : null}</td>

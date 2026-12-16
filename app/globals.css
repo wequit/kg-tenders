@@ -893,3 +893,16 @@ a.brow:hover .lbl { color: var(--accent); }
 .refresh-msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
 @media (max-width: 900px) { .refresh-msg { display: none; } }
 .flag.gray { background: var(--line, #eee); color: inherit; opacity: .85; }
+
+/* Просмотренные тендеры: значок-глаз, приглушённые строки и карточки, кнопка на странице тендера */
+.seen-mark { display: inline-flex; align-items: center; color: var(--muted); line-height: 0; margin-right: 6px; vertical-align: -3px; }
+.rows tr:has(.seen-mark) td { opacity: .55; }
+.rows tr:has(.seen-mark):hover td { opacity: 1; }
+.rows tr:has(.seen-mark) .t-title { font-weight: 500; }
+.card.is-seen { opacity: .6; }
+.card.is-seen:hover { opacity: 1; }
+.seen-btn { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); background: transparent; color: var(--muted); cursor: pointer;
+  padding: 6px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; line-height: 1; }
+.seen-btn:hover { color: var(--text); }
+.seen-btn.on { color: var(--accent, #007aff); border-color: color-mix(in srgb, var(--accent, #007aff) 40%, transparent); background: color-mix(in srgb, var(--accent, #007aff) 8%, transparent); }
+.seen-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text2, var(--muted)); cursor: pointer; white-space: nowrap; }
