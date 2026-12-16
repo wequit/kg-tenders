@@ -297,3 +297,10 @@ create table if not exists retail_sources (
   items int not null default 0,       -- товаров с ценой и в наличии на последнем сборе
   updated_at timestamptz not null default now()
 )
+;
+create table if not exists seen (
+  tg_id bigint not null,
+  tender_id text not null references tenders(id) on delete cascade,
+  at timestamptz not null default now(),   -- когда засчитан просмотр (прокрутка или время на странице тендера)
+  primary key (tg_id, tender_id)
+)

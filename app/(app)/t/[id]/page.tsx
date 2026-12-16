@@ -3,6 +3,7 @@ import { redirect, notFound } from 'next/navigation';
 import { sql, ensureSchema } from '@/lib/db';
 import { viewerUser } from '@/lib/auth';
 import FavButton from '@/components/FavButton';
+import { SeenTracker } from '@/components/Seen';
 import { SOURCES } from '@/lib/dict';
 import { fmtMoney, fmtDateLong, daysLeft, leftLabel } from '@/lib/fmt';
 import MatchPanel from './MatchPanel';
@@ -31,6 +32,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
   const [t] = await sql.query(
     `select t.*, t.amount::float8 as amount, coalesce(m.status, 'new') as status, m.assignee, m.updated_by, m.updated_at
             , exists (select 1 from favorites f where f.tg_id = $2 and f.tender_id = t.id) as fav
+            , exists (select 1 from seen s where s.tg_id = $2 and s.tender_id = t.id) as seen
      from tenders t left join marks m on m.tender_id = t.id where t.id = $1`, [decodeURIComponent(id), me.tg_id]);
   if (!t) notFound();
   const d: Details = t.details || {};
@@ -56,7 +58,7 @@ export default async function TenderPage({ params }: { params: Promise<{ id: str
             <span className="badge" style={{ color: src?.color, background: `${src?.color}14` }}>{src?.name || t.source}</span>
             {t.region && <span className="badge gray">{t.region}</span>}
             <span className="muted small">№ {t.number}</span>
-            {!guest && <span style={{ marginLeft: 'auto' }}><FavButton id={t.id} initial={!!t.fav} label /></span>}
+            {!guest && <span style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}><SeenTracker id={t.id} initial={!!t.seen} /><FavButton id={t.id} initial={!!t.fav} label /></span>}
           </div>
           <h1 className="d-title">{t.title}</h1>
           <div className="d-org">{t.org}</div>
