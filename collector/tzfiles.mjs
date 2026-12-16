@@ -50,7 +50,8 @@ function xlsxText(buf) {
   const lines = [];
   for (const [name, x] of Object.entries(z)) {
     if (!name.startsWith('xl/worksheets/')) continue;
-    for (const row of x.match(/<row[^>]*>[\s\S]*?<\/row>/g) || []) {
+    for (const row of xlsxRows(x)) {
+      if (lines.length >= 5000) break;
       const cells = [...row.matchAll(/<c([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map((c) => {
         const attrs = c[1], body = c[2] || '';
         const v = (body.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
@@ -62,6 +63,25 @@ function xlsxText(buf) {
     }
   }
   return tidy(lines.join('\n'));
+}
+
+// Строки листа без регулярки «<row…>…</row>»: на листах с тысячами пустых <row …/> она работала квадратично
+// и вешала весь сбор (14.12: шаг «Подробности» стоял 17 минут на одном xlsx).
+function* xlsxRows(x) {
+  let i = 0;
+  for (;;) {
+    const a = x.indexOf('<row', i);
+    if (a < 0) return;
+    const gt = x.indexOf('>', a);
+    if (gt < 0) return;
+    const ch = x[a + 4];
+    if (ch !== ' ' && ch !== '>' && ch !== '/') { i = a + 4; continue; } // <rowBreaks> и т.п.
+    if (x[gt - 1] === '/') { i = gt + 1; continue; } // пустая строка <row …/>
+    const b = x.indexOf('</row>', gt);
+    if (b < 0) return;
+    yield x.slice(a, b + 6);
+    i = b + 6;
+  }
 }
 
 // Скачать файл и вернуть его текст (обрезанный), либо null.
