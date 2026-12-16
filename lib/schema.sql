@@ -277,3 +277,30 @@ create table if not exists calc_state (
   at timestamptz not null default now(),
   primary key (owner, tender_id, k)
 )
+;
+create table if not exists shared_prices (
+  supplier text primary key,          -- прайс этого поставщика общий для всей команды
+  owner bigint not null               -- чей загруженный прайс считается общим
+)
+;
+insert into shared_prices (supplier, owner)
+select 'Альянс', u.tg_id from users u
+where u.role = 'admin' and u.tg_id > 0 and exists (select 1 from pprice_files p where p.owner = u.tg_id and p.supplier = 'Альянс')
+order by u.created_at limit 1
+on conflict do nothing
+;
+alter table pcatalog add column if not exists url text
+;
+create table if not exists retail_sources (
+  host text primary key,              -- сайт магазина, например ultra.kg
+  name text not null,
+  items int not null default 0,       -- товаров с ценой и в наличии на последнем сборе
+  updated_at timestamptz not null default now()
+)
+;
+create table if not exists seen (
+  tg_id bigint not null,
+  tender_id text not null references tenders(id) on delete cascade,
+  at timestamptz not null default now(),   -- когда засчитан просмотр (прокрутка или время на странице тендера)
+  primary key (tg_id, tender_id)
+)

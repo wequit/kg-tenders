@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
         items: l.items.map((i) => ({
           text: i.text.slice(0, 200), qty: i.qty, unit: i.unit, limit: i.limit, status: i.status, equiv: i.equiv, from_file: i.from_file,
           chosen: i.chosen && { supplier: i.chosen.supplier, name: i.chosen.name, som: i.chosen.som, why: i.chosen.why },
-          top: i.chosen ? undefined : i.cands.slice(0, 3).map((c) => ({ supplier: c.supplier, name: c.name, som: c.som, why: c.why })),
+          top: i.chosen ? undefined : i.cands.slice(0, 5).map((c) => ({ supplier: c.supplier, name: c.name, som: c.som, why: c.why, ...(c.hint ? { hint: true } : {}), ...(c.partial ? { partial: true } : {}) })),
         })),
       })),
     };

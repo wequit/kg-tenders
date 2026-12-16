@@ -5,6 +5,7 @@ import { tgSend } from './users';
 import { fmtMoney, fmtDate } from './fmt';
 import { buildIndex, computeTender, summarize, DEFAULT_SETTINGS, type CatItem, type Index, type Settings, type TDetails } from './match';
 import { clean } from './costs';
+import { CAT, RETAIL_OWNER } from './shared';
 
 // Прайсы, настройки, ручной выбор и сверка — у каждого пользователя свои (owner = его id).
 export async function getSettings(owner: string): Promise<Settings> {
@@ -20,7 +21,11 @@ export async function saveSettings(owner: string, v: Settings) {
 // У кого загружены прайсы — для них сборщик пересчитывает сверку.
 export async function priceOwners(): Promise<string[]> {
   await ensureSchema();
-  return (await sql.query('select distinct owner::text as o from pprice_files')).map((r) => r.o as string);
+  // Если есть общий прайс или розничные цены магазинов — сверка нужна каждому участнику команды, даже без своих прайсов.
+  return (await sql.query(
+    `select distinct owner::text as o from pprice_files
+     union select u.tg_id::text from users u where u.role in ('admin', 'member')
+       and (exists (select 1 from shared_prices) or exists (select 1 from pcatalog where owner = ${RETAIL_OWNER}))`)).map((r) => r.o as string);
 }
 // Для запросов по ключу (Claude, выгрузки) без указания владельца — первый админ.
 export async function defaultOwner(): Promise<string> {
@@ -34,7 +39,7 @@ async function loadIndexNow(owner: string, s?: Settings): Promise<Index> {
   await ensureSchema();
   const settings = s || (await getSettings(owner));
   const rows = await sql.query(
-    'select key, supplier, city, lead_days, category, name, code, brand, price::float8 as price, currency, stock, warranty from pcatalog where owner = $1', [owner]);
+    `select key, supplier, city, lead_days, category, name, code, brand, price::float8 as price, currency, stock, warranty, url from ${CAT} c`, [owner]);
   return buildIndex(rows as CatItem[], settings);
 }
 
@@ -124,7 +129,9 @@ export async function notify(owner: string, s: Settings, origin?: string) {
     const p = r.profit > 0 ? `прибыль ${fmtMoney(r.profit)} сом`
       : r.profit_est > 0 ? `прибыль ≈${fmtMoney(r.profit_est)} сом (по похожим, проверить)`
       : `частично: закрыто ${covered} из ${r.items_total}, прибыль ≈${fmtMoney(r.profit_part)} сом по закрытой части, остальное докупить`;
-    return `• ${r.title?.slice(0, 90)}\n  ${r.org?.slice(0, 60)}\n  ${fmtMoney(r.amount)} сом, ${p}, совпало ${r.items_exact}/${r.items_total}\n`
+    const good = (r.summary || []).filter((l: { profit: number; profit_est: number }) => l.profit > 0 || l.profit_est > 0);
+    const retail = good.length > 0 && good.every((l: { retail?: boolean }) => l.retail) ? ' (по розничным ценам магазинов — оптовую уточнить)' : '';
+    return `• ${r.title?.slice(0, 90)}\n  ${r.org?.slice(0, 60)}\n  ${fmtMoney(r.amount)} сом, ${p}${retail}, совпало ${r.items_exact}/${r.items_total}\n`
       + `  подача до ${fmtDate(r.deadline)}${warn ? ` · ⚠ ${warn}` : ''}\n  ${site}/t/${encodeURIComponent(r.id)}`;
   };
   let sent = 0;
@@ -136,4 +143,13 @@ export async function notify(owner: string, s: Settings, origin?: string) {
   }
   await sql.query('update pmatches set notified_at = now() where owner = $2 and tender_id = any($1)', [rows.map((r) => r.id), owner]);
   return sent ? rows.length : 0;
+}
+
+// Общий прайс уже виден, а сверки у пользователя ещё нет (новый участник или первый вход после включения общего Альянса) —
+// считаем сразу при открытии страницы, не дожидаясь сбора.
+export async function ensureMatched(owner: string) {
+  await ensureSchema();
+  const [r] = await sql.query(
+    `select exists (select 1 from pmatches where owner = $1) as has, exists (select 1 from ${CAT} c) as cat`, [owner]);
+  if (r.cat && !r.has) await recompute(owner, { full: true }).catch(() => null);
 }

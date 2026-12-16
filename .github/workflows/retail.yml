@@ -1,0 +1,51 @@
+name: Розничные цены магазинов
+# Раз в день: цены и наличие с витрин магазинов Бишкека (без входа, с паузами, robots.txt соблюдается).
+# На сайт — как отдельный источник «Розница» (не дилерский прайс), плюс копия в ветку retail-data.
+on:
+  schedule:
+    - cron: '23 23 * * *'   # 5:23 по Бишкеку, до первого сбора тендеров (7:17)
+  workflow_dispatch:
+    inputs:
+      only:
+        description: 'Только эти магазины через запятую (пусто — все)'
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  retail:
+    runs-on: ubuntu-latest
+    environment: INGEST_TOKEN
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Собрать цены и отправить на сайт
+        run: mkdir -p out && node collector/retail.mjs out/retail.json
+        env:
+          RETAIL_ONLY: ${{ inputs.only }}
+          # С других веток (проверка) на сайт не отправляем — только в retail-data.
+          SITE_URL: ${{ github.ref == 'refs/heads/main' && (secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app') || '' }}
+          INGEST_TOKEN: ${{ github.ref == 'refs/heads/main' && (secrets.INGEST_TOKEN || vars.INGEST_TOKEN) || '' }}
+      # Новые цены сразу в сверку: полный пересчёт каждого, у кого есть прайсы (иначе розница попала бы в «Подходящие» только завтра).
+      - name: Пересчитать сверку
+        if: github.ref == 'refs/heads/main'
+        run: |
+          owners=$(curl -sS -m 60 -X POST "$SITE_URL/api/match" -H "Authorization: Bearer $INGEST_TOKEN" | jq -r '.owners[]?')
+          for o in $owners; do
+            curl -sS -m 120 -X POST "$SITE_URL/api/match?owner=$o&full=1" -H "Authorization: Bearer $INGEST_TOKEN" -w '\nHTTP %{http_code}\n' || true
+          done
+        env:
+          SITE_URL: ${{ secrets.SITE_URL || vars.SITE_URL || 'https://taptymm.vercel.app' }}
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN || vars.INGEST_TOKEN }}
+      - name: Копия в ветку retail-data
+        if: inputs.only == ''
+        run: |
+          cd out
+          git init -q -b retail-data
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A && git commit -qm "Розница $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" retail-data

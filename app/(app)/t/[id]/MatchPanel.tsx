@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { fmtMoney } from '@/lib/fmt';
-import type { TenderResult, LotResult, ItemMatch } from '@/lib/match';
+import { usable, type TenderResult, type LotResult, type ItemMatch } from '@/lib/match';
 import { bidAtMarkup, breakdown, clean, type Costs } from '@/lib/costs';
 import type { LotHint } from '@/lib/history';
 import NumInput from '@/components/NumInput';
@@ -70,6 +70,8 @@ function Lot({ l, pick, hint }: { l: LotResult; pick: (lot: number, item: number
             {l.limit != null && <div><span>Запас до лимита</span><b className={l.limit - cost > 0 ? 'good' : 'bad'}>{fmtMoney(l.limit - cost)}</b></div>}
             <div><span>Поставщики</span><b style={{ fontSize: 13 }}>{l.suppliers.join(', ') || '—'}</b>{l.lead_days > 1 && <small className="muted">доставка до {l.lead_days} дн.</small>}</div>
           </div>
+          {l.retail && <p className="small" style={{ margin: '6px 0' }}><span className="flag warm">По розничным ценам</span> Часть позиций — с витрины магазина (не дилерский прайс).
+            Себестоимость завышена: спросите у магазина оптовую цену, прибыль будет выше.</p>}
           <Calc skey={String(l.lot)} cost={cost} limit={l.limit} markup={l.bids[0]?.markup ?? 0.1} hint={hint} />
         </>
       ) : l.covered > 0 ? <Part l={l} /> : <p className="muted small">Ни одна позиция лота пока не закрыта прайсами. Выберите совпадения вручную или отметьте «нет у поставщиков».</p>}
@@ -109,12 +111,13 @@ function exportCsv(id: string, r: TenderResult) {
   const q = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const rows = [['Лот', 'Товар из ТЗ', 'Кол-во', 'Ед.', 'Лимит/ед.', 'Статус', 'Поставщик', 'Позиция из прайса', 'Цена/ед.', 'Сумма']];
   for (const l of r.lots) for (const it of l.items) {
-    const c = it.chosen || it.cands[0];
+    const c = it.chosen || it.cands.find(usable);
     rows.push([l.number || `Лот ${l.lot + 1}`, it.text.slice(0, 300), String(it.qty), it.unit || '', it.limit != null ? String(Math.round(it.limit)) : '',
       it.chosen ? STATUS[it.status] : it.status === 'possible' ? 'похожее, проверить' : 'докупить на стороне',
       c?.supplier || '', c?.name || '', c ? String(c.som) : '', c ? String(Math.round(c.som * it.qty)) : '']);
-    for (const k of it.kit || []) rows.push(['', `  — ${k.part}: ${k.text.slice(0, 200)}`, String(it.qty), '', '', k.c ? 'часть сборки' : 'докупить на стороне',
-      k.c?.supplier || '', k.c?.name || '', k.c ? String(k.c.som) : '', k.c ? String(Math.round(k.c.som * it.qty)) : '']);
+    for (const k of it.kit || []) rows.push(['', `  — ${k.part}: ${k.text.slice(0, 200)}`, String(Math.round(it.qty * (k.qty ?? 1) * 100) / 100), '', '',
+      k.c ? (k.est ? 'часть, похожее — проверить' : 'часть комплекта') : 'докупить на стороне',
+      k.c?.supplier || '', k.c?.name || '', k.c ? String(k.c.som) : '', k.c ? String(Math.round(k.c.som * it.qty * (k.qty ?? 1))) : '']);
   }
   const csv = '\ufeff' + rows.map((x) => x.map(q).join(';')).join('\r\n');
   const a = document.createElement('a');
@@ -188,7 +191,7 @@ function Calc({ skey, cost, limit, markup, label, hint }: { skey: string; cost: 
 function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) => void }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState<{ key: string; supplier: string; name: string; som: number }[] | null>(null);
-  const c = it.chosen || it.cands[0];
+  const c = it.chosen || it.cands.find(usable);
   const over = c && it.limit != null && c.som > it.limit;
   async function search() {
     if (!q.trim()) return;
@@ -205,16 +208,33 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
           {it.equiv && <span className="flag ok">Допускается эквивалент</span>}
           {it.strict_model && <span className="flag warm" title="В ТЗ указана конкретная модель без «или эквивалент» — замену могут не принять">Модель без эквивалента</span>}
+          {c?.retail && <span className="flag warm" title="Цена с витрины магазина, а не дилерский прайс. Напишите магазину и спросите оптовую цену">
+            Розничная цена — оптовую уточнить{c.url ? <> · <a href={c.url} target="_blank" rel="noreferrer">в магазине</a></> : null}</span>}
           {!it.chosen && <span className="flag warm">{it.status === 'possible' ? 'Подтвердить похожее или докупить на стороне' : 'Нет в прайсах — докупить на стороне'}</span>}
         </div>
         {!!it.kit?.length && (
           <div className="kit small">
-            <div className="muted">Сборка по частям — на 1 {it.unit || 'шт'}: {fmtMoney(it.kit.reduce((a, k) => a + (k.c?.som || 0), 0))}{it.kit.some((k) => !k.c) ? ' без недостающих частей' : ''}</div>
+            <div className="muted">{it.kit.some((k) => k.qty != null) ? 'Комплект из ТЗ' : 'Сборка по частям'} — на 1 {it.unit || 'шт'}: {fmtMoney(it.kit.reduce((a, k) => a + (k.c?.som || 0) * (k.qty ?? 1), 0))}
+              {it.kit.some((k) => !k.c) ? ' без недостающих частей (в оценку прибыли не идёт, пока не найдены все)' : ''}</div>
             {it.kit.map((k, i) => (
               <div key={i} className="kit-row">
-                <b>{k.part}</b>
-                {k.c ? <span>{k.c.supplier} · {k.c.name.slice(0, 80)}</span> : <span className="hot-text">нет в прайсах — докупить ({k.text.slice(0, 60)})</span>}
+                <b>{k.part}{k.qty != null && k.qty !== 1 ? ` × ${k.qty}` : ''}</b>
+                {k.c ? <span>{k.c.supplier} · {k.c.name.slice(0, 80)}{k.c.retail ? ' (розница, оптовую уточнить)' : ''}{k.est ? <span className="muted"> · похожее, проверить: {k.c.why}</span> : null}</span>
+                  : <span className="hot-text">нет в прайсах — докупить ({k.text.slice(0, 60)})</span>}
                 <span className="nowrap">{k.c ? fmtMoney(k.c.som) : '—'}</span>
+              </div>
+            ))}
+          </div>
+        )}
+        {it.cands.some((x) => x.hint) && (
+          <div className="kit small" title="Розничные цены магазинов Бишкека: в расчёт прибыли не идут. Подходит — выберите в списке справа и спросите у магазина оптовую цену">
+            <div className="muted">Есть в магазинах (розница, проверить характеристики):</div>
+            {it.cands.filter((x) => x.hint).map((x) => (
+              <div key={x.key} className="kit-row">
+                <b>{x.supplier.replace('Розница · ', '')}</b>
+                <span>{x.url ? <a href={x.url} target="_blank" rel="noreferrer">{x.name.slice(0, 90)}</a> : x.name.slice(0, 90)}
+                  <span className="muted"> · {x.why.replace('магазин, для сравнения: ', '')}</span></span>
+                <span className="nowrap">{fmtMoney(x.som)}</span>
               </div>
             ))}
           </div>
@@ -227,7 +247,12 @@ function ItemRow({ it, onPick }: { it: ItemMatch; onPick: (key: string | null) =
         <select value={value} onChange={(e) => onPick(e.target.value || null)}>
           <option value="">{it.status === 'possible' ? '— выбрать из похожих —' : it.status === 'none' ? '— ничего не найдено —' : 'Автоматически'}</option>
           {it.chosen && !it.cands.some((x) => x.key === it.chosen!.key) && <option value={it.chosen.key}>{it.chosen.supplier} · {fmtMoney(it.chosen.som)} · {it.chosen.name.slice(0, 90)}</option>}
-          {it.cands.map((x) => <option key={x.key} value={x.key}>{x.supplier} · {fmtMoney(x.som)} · {x.why} · {x.name.slice(0, 90)}</option>)}
+          {it.cands.filter((x) => !x.hint).map((x) => <option key={x.key} value={x.key}>{x.supplier} · {fmtMoney(x.som)} · {x.why} · {x.name.slice(0, 90)}</option>)}
+          {it.cands.some((x) => x.hint) && (
+            <optgroup label="Из магазинов (розница, для сравнения)">
+              {it.cands.filter((x) => x.hint).map((x) => <option key={x.key} value={x.key}>{x.supplier.replace('Розница · ', '')} · {fmtMoney(x.som)} · {x.why.replace('магазин, для сравнения: ', '')} · {x.name.slice(0, 90)}</option>)}
+            </optgroup>
+          )}
           <option value="none">Нет у поставщиков</option>
         </select>
         <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
